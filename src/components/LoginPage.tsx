@@ -278,20 +278,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     try {
       const cleanInput = usernameInput.trim();
       if (!cleanInput || !pass) {
-        throw new Error('Please enter your email or username and password.');
+        throw new Error('Please enter your username and password.');
       }
 
-      let targetEmail = cleanInput;
-      if (!cleanInput.includes('@')) {
-        const { data: resolvedEmail, error: rpcError } = await supabase.rpc('resolve_login_email', {
-          p_identifier: cleanInput,
-        });
-        if (!rpcError && resolvedEmail) {
-          targetEmail = resolvedEmail as string;
-        } else {
-          targetEmail = `${cleanInput.toLowerCase()}@lirc.edu.ph`;
-        }
+      if (cleanInput.includes('@')) {
+        throw new Error('Please sign in using your username only.');
       }
+
+      const { data: resolvedEmail, error: rpcError } = await supabase.rpc('resolve_login_email', {
+        p_identifier: cleanInput,
+      });
+      const targetEmail =
+        !rpcError && resolvedEmail
+          ? (resolvedEmail as string)
+          : `${cleanInput.toLowerCase()}@lirc.edu.ph`;
 
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email: targetEmail,
@@ -299,7 +299,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       });
 
       if (signInError || !signInData.user) {
-        throw new Error('Invalid email, username, or password.');
+        throw new Error('Invalid username or password.');
       }
 
       // Check user profile approval status
@@ -761,13 +761,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   <form onSubmit={handleFormSubmit} className="space-y-4">
                     <div>
                       <label className="block text-[11px] font-bold text-[#6E665E] tracking-wider uppercase mb-1.5">
-                        EMAIL ADDRESS OR USERNAME
+                        USERNAME
                       </label>
                       <input
                         type="text"
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="you@example.com or username"
+                        placeholder="Enter your username"
+                        autoComplete="username"
                         className="w-full h-12 px-4 rounded-2xl bg-[#FAF6F0]/60 border border-[#E6D7C3] text-[#332F2B] placeholder-[#6E665E]/50 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] transition"
                         required
                       />
