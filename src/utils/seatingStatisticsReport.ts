@@ -520,3 +520,172 @@ export function computeSeatingStatisticsReport(
     validationWarnings,
   };
 }
+
+export type OfficialUserGroupKey = 'students' | 'faculty';
+
+export const OFFICIAL_USER_GROUP_COLORS: Record<OfficialUserGroupKey, string> = {
+  students: '#A83232', // Burgundy Crimson
+  faculty: '#2E5A44',  // Forest Sage
+};
+
+export interface UserGroupSeatingStats {
+  key: OfficialUserGroupKey;
+  title: string; // 'STUDENTS' | 'FACULTY'
+  proseLabel: string; // 'students' | 'faculty'
+  population: number;
+  totalUsers: number;
+  averageUsersPerDay: number;
+  averageUsersPerHour: number;
+  dailyUsagePercentage: number;  // (avgUsersPerDay / population) * 100
+  hourlyUsagePercentage: number; // (avgUsersPerHour / population) * 100
+}
+
+export interface SeatingStatisticsByUserReportData {
+  institutionName: string;
+  departmentName: string;
+  reportTitle: string; // 'LIRC SEATING STATISTICS REPORT'
+  semester: string;
+  schoolYear: string;
+  month: number;
+  year: number;
+  monthLabel: string;
+  startDate: string;
+  endDate: string;
+  generatedAt: string;
+
+  // General population & schedule metadata (auto-computed monthly summary)
+  totalStudentPopulation: number;
+  totalFacultyPopulation: number;
+  totalSchoolDays: number;
+  eligibleSchoolDates: string[];
+  totalEligibleHours: number;
+  averageLibraryHoursPerDay: number;
+  baseDailyOperatingHours: number;
+  excludedWholeDays: ExcludedDayDetail[];
+  excludedPartialHoursTotal: number;
+  daysWithPartialClosures: number;
+
+  // Consolidated Students & Faculty statistics only
+  students: UserGroupSeatingStats;
+  faculty: UserGroupSeatingStats;
+  combinedTotalUsers: number;
+  combinedAverageUsersPerDay: number;
+  combinedAverageUsersPerHour: number;
+  totalEligibleRecordsProcessed: number;
+  totalExcludedRecordsOmitted: number;
+
+  // Signatories
+  preparedByName: string;
+  preparedByPosition: string;
+  notedByName: string;
+  notedByPosition: string;
+
+  // Validation
+  validationErrors: string[];
+  validationWarnings: string[];
+}
+
+/**
+ * Automated Official LIRC Seating Statistics Report by User (Students & Faculty Consolidated).
+ * Reuses the exact same Calendar of Activities, Weekly Day Closure, Temporary Hour Closure,
+ * and Baggage exclusion rules as the By-Area report.
+ */
+export function computeSeatingStatisticsByUserReport(
+  params: ComputeSeatingStatisticsParams
+): SeatingStatisticsByUserReportData {
+  const base = computeSeatingStatisticsReport(params);
+
+  const days = base.totalSchoolDays;
+  const hours = base.averageLibraryHoursPerDay;
+
+  const studentTotal = base.totalStudentPopulation;
+  const studentPop = base.totalStudentPopulation;
+  const studentAvgDay = days > 0 ? studentTotal / days : 0;
+  const studentAvgHr = hours > 0 ? studentAvgDay / hours : 0;
+  const studentPctDay = studentPop > 0 ? (studentAvgDay / studentPop) * 100 : 0;
+  const studentPctHr = studentPop > 0 ? (studentAvgHr / studentPop) * 100 : 0;
+
+  const facultyTotal = base.totalFacultyPopulation;
+  const facultyPop = base.totalFacultyPopulation;
+  const facultyAvgDay = days > 0 ? facultyTotal / days : 0;
+  const facultyAvgHr = hours > 0 ? facultyAvgDay / hours : 0;
+  const facultyPctDay = facultyPop > 0 ? (facultyAvgDay / facultyPop) * 100 : 0;
+  const facultyPctHr = facultyPop > 0 ? (facultyAvgHr / facultyPop) * 100 : 0;
+
+  const students: UserGroupSeatingStats = {
+    key: 'students',
+    title: 'STUDENTS',
+    proseLabel: 'students',
+    population: studentPop,
+    totalUsers: studentTotal,
+    averageUsersPerDay: studentAvgDay,
+    averageUsersPerHour: studentAvgHr,
+    dailyUsagePercentage: studentPctDay,
+    hourlyUsagePercentage: studentPctHr,
+  };
+
+  const faculty: UserGroupSeatingStats = {
+    key: 'faculty',
+    title: 'FACULTY',
+    proseLabel: 'faculty',
+    population: facultyPop,
+    totalUsers: facultyTotal,
+    averageUsersPerDay: facultyAvgDay,
+    averageUsersPerHour: facultyAvgHr,
+    dailyUsagePercentage: facultyPctDay,
+    hourlyUsagePercentage: facultyPctHr,
+  };
+
+  const combinedTotalUsers = studentTotal + facultyTotal;
+  const combinedAverageUsersPerDay = days > 0 ? combinedTotalUsers / days : 0;
+  const combinedAverageUsersPerHour = hours > 0 ? combinedAverageUsersPerDay / hours : 0;
+
+  const validationWarnings: string[] = [];
+  if (combinedTotalUsers === 0) {
+    validationWarnings.push(
+      `No eligible student or faculty occupancy records were found in the database for ${base.monthLabel}.`
+    );
+  }
+  if (!base.notedByName.trim()) {
+    validationWarnings.push(
+      'Noted By (LIRC Director) name is blank. You may enter it below before exporting.'
+    );
+  }
+
+  return {
+    institutionName: base.institutionName,
+    departmentName: base.departmentName,
+    reportTitle: 'LIRC SEATING STATISTICS REPORT',
+    semester: base.semester,
+    schoolYear: base.schoolYear,
+    month: base.month,
+    year: base.year,
+    monthLabel: base.monthLabel,
+    startDate: base.startDate,
+    endDate: base.endDate,
+    generatedAt: base.generatedAt,
+    totalStudentPopulation: studentPop,
+    totalFacultyPopulation: facultyPop,
+    totalSchoolDays: base.totalSchoolDays,
+    eligibleSchoolDates: base.eligibleSchoolDates,
+    totalEligibleHours: base.totalEligibleHours,
+    averageLibraryHoursPerDay: base.averageLibraryHoursPerDay,
+    baseDailyOperatingHours: base.baseDailyOperatingHours,
+    excludedWholeDays: base.excludedWholeDays,
+    excludedPartialHoursTotal: base.excludedPartialHoursTotal,
+    daysWithPartialClosures: base.daysWithPartialClosures,
+    students,
+    faculty,
+    combinedTotalUsers,
+    combinedAverageUsersPerDay,
+    combinedAverageUsersPerHour,
+    totalEligibleRecordsProcessed: base.totalEligibleRecordsProcessed,
+    totalExcludedRecordsOmitted: base.totalExcludedRecordsOmitted,
+    preparedByName: base.preparedByName,
+    preparedByPosition: base.preparedByPosition,
+    notedByName: base.notedByName,
+    notedByPosition: base.notedByPosition,
+    validationErrors: base.validationErrors,
+    validationWarnings,
+  };
+}
