@@ -854,14 +854,14 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Population &amp; Report Info</span>
+              <span>Report Info</span>
             </button>
           </div>
         </div>
       </div>
 
       {/* =====================================================================
-          SECTION 0: INSTITUTIONAL & POPULATION SETTINGS (OFFICIAL REPORTS)
+          SECTION 0: INSTITUTIONAL REPORT HEADER & SIGNATORY DEFAULTS
       ===================================================================== */}
       {activeSection === 'population' && (
         <div className="space-y-5 animate-literary-fade">
@@ -870,10 +870,10 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
               <div>
                 <h2 className="text-lg font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-2">
                   <Users className="w-5 h-5 text-[#A83232]" />
-                  <span>Population &amp; Official Report Configuration</span>
+                  <span>Official Report Header &amp; Signatory Defaults</span>
                 </h2>
                 <p className="text-xs text-[#6E665E] dark:text-[#A6998C] mt-0.5">
-                  Configure total student &amp; faculty population, academic term, and default signatories. Automatically retrieved by the LIRC Seating Statistics Report.
+                  Configure institutional title, academic term, and default signatories for the LIRC Seating Statistics Report. Student &amp; faculty populations, school days, and library hours are computed automatically from each month&apos;s records.
                 </p>
               </div>
               <button
@@ -886,66 +886,13 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Population Group */}
-              <div className="p-4 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] space-y-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#A83232]">
-                  General Population (Denominator for Statistics)
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
-                    Total Student Population *
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={500000}
-                    value={instForm.totalStudentPopulation || ''}
-                    onChange={(e) =>
-                      setInstForm((prev) => ({
-                        ...prev,
-                        totalStudentPopulation: Math.max(0, Math.round(Number(e.target.value) || 0)),
-                      }))
-                    }
-                    placeholder="e.g. 4634"
-                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
-                  />
-                  <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-1">
-                    Used as the denominator for daily percentage of students using each library section.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
-                    Total Faculty Population
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100000}
-                    value={instForm.totalFacultyPopulation || ''}
-                    onChange={(e) =>
-                      setInstForm((prev) => ({
-                        ...prev,
-                        totalFacultyPopulation: Math.max(0, Math.round(Number(e.target.value) || 0)),
-                      }))
-                    }
-                    placeholder="e.g. 109"
-                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
-                  />
-                  <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-1">
-                    Displayed in General Population Information (excluded from student percentage denominator).
-                  </p>
-                </div>
+            {/* Institutional Header & Term Group */}
+            <div className="p-4 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] space-y-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#A83232]">
+                Institution &amp; Academic Term
               </div>
 
-              {/* Institutional Header & Term Group */}
-              <div className="p-4 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] space-y-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#A83232]">
-                  Institution &amp; Academic Term
-                </div>
-
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
                     Institution Name
@@ -976,37 +923,36 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
-                      Default Semester
-                    </label>
-                    <select
-                      value={instForm.semester}
-                      onChange={(e) =>
-                        setInstForm((prev) => ({ ...prev, semester: e.target.value }))
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
-                    >
-                      <option value="First Semester">First Semester</option>
-                      <option value="Second Semester">Second Semester</option>
-                      <option value="Summer Term">Summer Term</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
-                      School Year
-                    </label>
-                    <input
-                      type="text"
-                      value={instForm.schoolYear}
-                      onChange={(e) =>
-                        setInstForm((prev) => ({ ...prev, schoolYear: e.target.value }))
-                      }
-                      placeholder="2026-2027"
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-stat font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Default Semester
+                  </label>
+                  <select
+                    value={instForm.semester}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({ ...prev, semester: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  >
+                    <option value="First Semester">First Semester</option>
+                    <option value="Second Semester">Second Semester</option>
+                    <option value="Summer Term">Summer Term</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    School Year
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.schoolYear}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({ ...prev, schoolYear: e.target.value }))
+                    }
+                    placeholder="2026-2027"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-stat font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
                 </div>
               </div>
             </div>

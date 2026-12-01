@@ -11,7 +11,7 @@ import {
   isSlotExcludedByCalendar,
   TemporaryHourClosure,
 } from './calendarActivities';
-import { getMonthDateRange, MONTH_NAMES } from './statistics';
+import { getMonthDateRange, getRecordFacultyCount, MONTH_NAMES } from './statistics';
 import { getTimeSlotsFromCache } from './timeSlots';
 
 export type OfficialSeatingSectionKey =
@@ -101,8 +101,6 @@ export interface ComputeSeatingStatisticsParams {
   departmentName: string;
   semester: string;
   schoolYear: string;
-  totalStudentPopulation: number;
-  totalFacultyPopulation: number;
   preparedByName: string;
   preparedByPosition: string;
   notedByName: string;
@@ -249,8 +247,6 @@ export function computeSeatingStatisticsReport(
     departmentName,
     semester,
     schoolYear,
-    totalStudentPopulation,
-    totalFacultyPopulation,
     preparedByName,
     preparedByPosition,
     notedByName,
@@ -375,6 +371,8 @@ export function computeSeatingStatisticsReport(
   // 3. Aggregate eligible 30-minute occupancy records for the selected month & year
   let totalEligibleRecordsProcessed = 0;
   let totalExcludedRecordsOmitted = 0;
+  let monthlyStudentTotal = 0;
+  let monthlyFacultyTotal = 0;
 
   for (const rec of records) {
     if (rec.record_date < startDate || rec.record_date > endDate) {
@@ -401,15 +399,19 @@ export function computeSeatingStatisticsReport(
     }
 
     const studentCount = Math.max(0, Number(rec.occupancy_count) || 0);
+    const facultyCount = getRecordFacultyCount(rec);
     const acc = sectionAccum.get(sectionKey)!;
     acc.totalUsers += studentCount;
     acc.recordedSlotsCount += 1;
+    monthlyStudentTotal += studentCount;
+    monthlyFacultyTotal += facultyCount;
     totalEligibleRecordsProcessed++;
   }
 
   // 4. Compute exact formulas per section
-  const safeStudentPop = Math.max(0, Math.round(Number(totalStudentPopulation) || 0));
-  const safeFacultyPop = Math.max(0, Math.round(Number(totalFacultyPopulation) || 0));
+  // Student & Faculty population are automatically summarized from all eligible records in this month
+  const safeStudentPop = monthlyStudentTotal;
+  const safeFacultyPop = monthlyFacultyTotal;
 
   const sections: OfficialSeatingSectionStats[] = OFFICIAL_SECTIONS_META.map((meta) => {
     const acc = sectionAccum.get(meta.key)!;
@@ -447,11 +449,6 @@ export function computeSeatingStatisticsReport(
   const validationErrors: string[] = [];
   const validationWarnings: string[] = [];
 
-  if (safeStudentPop <= 0) {
-    validationErrors.push(
-      'Total Student Population is not configured in System Settings. Please set it before exporting so student usage percentages can be calculated.'
-    );
-  }
   if (totalSchoolDays <= 0) {
     validationErrors.push(
       `No eligible school days were found in ${monthLabel} after applying configured exclusions.`
@@ -463,19 +460,14 @@ export function computeSeatingStatisticsReport(
     );
   }
 
-  if (safeFacultyPop <= 0) {
+  if (grandTotalUsers === 0) {
     validationWarnings.push(
-      'Total Faculty Population is currently 0 or not yet set in System Settings.'
+      `No eligible student occupancy records were found in the database for ${monthLabel}.`
     );
   }
   if (!notedByName.trim()) {
     validationWarnings.push(
       'Noted By (LIRC Director) name is blank. You may enter it below before exporting.'
-    );
-  }
-  if (grandTotalUsers === 0) {
-    validationWarnings.push(
-      `No eligible occupancy records were found in the database for ${monthLabel}.`
     );
   }
 

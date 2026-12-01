@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
-  AlertTriangle,
   Building2,
   Calendar,
   Check,
@@ -12,8 +11,6 @@ import {
   FileText,
   FileType2,
   RefreshCw,
-  Save,
-  Settings,
   Users,
   X,
 } from 'lucide-react';
@@ -57,7 +54,6 @@ interface SeatingStatisticsReportModalProps {
   timeSlots: TimeSlotDefinition[];
   institutionalSettings: InstitutionalSettings;
   onInstitutionalSettingsUpdated: (next: InstitutionalSettings) => void;
-  onOpenAdvancedSettings?: () => void;
   onNotify: (type: 'success' | 'error', message: string) => void;
   onExportLogged?: (format: 'PDF' | 'DOCX' | 'XLSX', monthLabel: string, grandTotal: number, schoolDays: number) => void;
 }
@@ -75,7 +71,6 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
   timeSlots,
   institutionalSettings,
   onInstitutionalSettingsUpdated,
-  onOpenAdvancedSettings,
   onNotify,
   onExportLogged,
 }) => {
@@ -91,18 +86,6 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
   const [notedByName, setNotedByName] = useState<string>(institutionalSettings.notedByName);
   const [notedByPosition, setNotedByPosition] = useState<string>(
     institutionalSettings.notedByPosition
-  );
-
-  // Inline quick-config for missing population settings
-  const [quickStudentPop, setQuickStudentPop] = useState<string>(
-    institutionalSettings.totalStudentPopulation > 0
-      ? String(institutionalSettings.totalStudentPopulation)
-      : ''
-  );
-  const [quickFacultyPop, setQuickFacultyPop] = useState<string>(
-    institutionalSettings.totalFacultyPopulation > 0
-      ? String(institutionalSettings.totalFacultyPopulation)
-      : ''
   );
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
 
@@ -125,16 +108,6 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
     setPreparedByPosition(institutionalSettings.defaultPreparedByPosition);
     setNotedByName(institutionalSettings.notedByName);
     setNotedByPosition(institutionalSettings.notedByPosition);
-    setQuickStudentPop(
-      institutionalSettings.totalStudentPopulation > 0
-        ? String(institutionalSettings.totalStudentPopulation)
-        : ''
-    );
-    setQuickFacultyPop(
-      institutionalSettings.totalFacultyPopulation > 0
-        ? String(institutionalSettings.totalFacultyPopulation)
-        : ''
-    );
   }, [institutionalSettings]);
 
   // Fetch all occupancy records covering the entire selected reporting month & year
@@ -190,8 +163,6 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
       departmentName: institutionalSettings.departmentName,
       semester,
       schoolYear,
-      totalStudentPopulation: institutionalSettings.totalStudentPopulation,
-      totalFacultyPopulation: institutionalSettings.totalFacultyPopulation,
       preparedByName: profile.full_name,
       preparedByPosition,
       notedByName,
@@ -214,37 +185,6 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
     notedByName,
     notedByPosition,
   ]);
-
-  const handleSaveQuickPopulationSettings = async () => {
-    const stuPop = Math.max(0, Math.round(Number(quickStudentPop) || 0));
-    const facPop = Math.max(0, Math.round(Number(quickFacultyPop) || 0));
-    if (stuPop <= 0) {
-      onNotify('error', 'Please enter a valid Total Student Population greater than 0.');
-      return;
-    }
-    setSavingSettings(true);
-    try {
-      const updated = await saveInstitutionalSettings(
-        supabase,
-        {
-          totalStudentPopulation: stuPop,
-          totalFacultyPopulation: facPop,
-          semester,
-          schoolYear,
-          defaultPreparedByPosition: preparedByPosition,
-          notedByName,
-          notedByPosition,
-        },
-        profile
-      );
-      onInstitutionalSettingsUpdated(updated);
-      onNotify('success', 'Population & institutional settings saved to System Settings.');
-    } catch (err: any) {
-      onNotify('error', `Failed to save settings: ${err?.message || 'Error occurred'}`);
-    } finally {
-      setSavingSettings(false);
-    }
-  };
 
   const handleSaveSignatoryDefaults = async () => {
     setSavingSettings(true);
@@ -447,88 +387,17 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
             </div>
           </div>
 
-          {/* 2. Missing System Settings / Validation Alerts */}
-          {(institutionalSettings.totalStudentPopulation <= 0 ||
-            institutionalSettings.totalFacultyPopulation <= 0) && (
-            <div className="p-4 rounded-2xl bg-[#FEF9EC] dark:bg-[#2A2112] border border-[#E7B84B] space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-[#7D5B06] dark:text-[#F5D075]">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-bold">
-                      Population Figures Needed in System Settings
-                    </p>
-                    <p className="mt-0.5 leading-relaxed">
-                      Total Student Population and/or Total Faculty Population are not yet saved in System Settings. Enter them once below to save directly to System Settings — future reports will retrieve them automatically.
-                    </p>
-                  </div>
-                </div>
-                {onOpenAdvancedSettings && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenAdvancedSettings();
-                    }}
-                    className="shrink-0 px-2.5 py-1.5 rounded-lg border border-[#E7B84B] bg-white dark:bg-[#1E1914] text-[#7D5B06] dark:text-[#F5D075] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#FAF5EE] cursor-pointer transition"
-                  >
-                    <Settings className="w-3 h-3" />
-                    <span>System Settings</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-end gap-3 pt-1">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075] mb-1">
-                    Total Student Population *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={quickStudentPop}
-                    onChange={(e) => setQuickStudentPop(e.target.value)}
-                    placeholder="e.g. 4634"
-                    className="w-40 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1E1914] border border-[#E7B84B] text-xs font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075] mb-1">
-                    Total Faculty Population
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={quickFacultyPop}
-                    onChange={(e) => setQuickFacultyPop(e.target.value)}
-                    placeholder="e.g. 109"
-                    className="w-40 px-3 py-1.5 rounded-xl bg-white dark:bg-[#1E1914] border border-[#E7B84B] text-xs font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE]"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={savingSettings}
-                  onClick={handleSaveQuickPopulationSettings}
-                  className="px-4 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{savingSettings ? 'Saving...' : 'Save to System Settings'}</span>
-                </button>
-              </div>
+          {/* 2. Validation Alerts */}
+          {reportData.validationErrors.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] text-xs text-[#A83232] dark:text-[#F5A3A3] flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <ul className="list-disc pl-4 space-y-0.5">
+                {reportData.validationErrors.map((err, i) => (
+                  <li key={i}>{err}</li>
+                ))}
+              </ul>
             </div>
           )}
-
-          {reportData.validationErrors.length > 0 &&
-            institutionalSettings.totalStudentPopulation > 0 && (
-              <div className="p-3.5 rounded-xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] text-xs text-[#A83232] dark:text-[#F5A3A3] flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <ul className="list-disc pl-4 space-y-0.5">
-                  {reportData.validationErrors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
 
           {reportData.validationWarnings.length > 0 &&
             reportData.validationErrors.length === 0 && (
@@ -682,17 +551,20 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
 
                 {/* B. General Population & Schedule Info */}
                 <div className="rounded-xl bg-[#FAF5EE] border border-[#E6D7C3] p-4">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#A83232] mb-2.5 flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5" />
-                    General Population &amp; Library Schedule
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#A83232] flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5" />
+                      General Population &amp; Library Schedule Summary
+                    </div>
+                    <span className="text-[10px] font-semibold text-[#71865A]">
+                      Auto-computed for {reportData.monthLabel}
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-xs">
                     <div className="flex items-center justify-between border-b border-dashed border-[#D6C3A9] pb-1">
                       <span className="text-[#5C544E]">Total Student Population</span>
                       <span className="font-stat font-bold text-sm text-[#1E1B18]">
-                        {reportData.totalStudentPopulation > 0
-                          ? reportData.totalStudentPopulation.toLocaleString()
-                          : 'Not Set'}
+                        {reportData.totalStudentPopulation.toLocaleString()}
                       </span>
                     </div>
                     <div className="flex items-center justify-between border-b border-dashed border-[#D6C3A9] pb-1">

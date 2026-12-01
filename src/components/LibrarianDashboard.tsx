@@ -2365,10 +2365,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         onInstitutionalSettingsUpdated={(nextSettings) => {
           setInstitutionalSettings(nextSettings);
         }}
-        onOpenAdvancedSettings={() => {
-          setAdvancedSettingsInitialSection('population');
-          setActiveTab('settings');
-        }}
         onNotify={showToast}
         onExportLogged={async (format, monthLabel, grandTotal, schoolDays) => {
           try {

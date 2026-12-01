@@ -849,15 +849,22 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
   setCell(4, 0, `Reporting Month: ${report.monthLabel}`);
 
   // General Population Information (Rows 6..10 -> Excel rows 7..11)
-  // B8 (r=7,c=1) = Student Pop
-  // B9 (r=8,c=1) = Faculty Pop
+  // B8 (r=7,c=1) = Student Pop (live sum of the 5 sections in this month: B15:B19)
+  // B9 (r=8,c=1) = Faculty Pop (overall faculty observed in this month)
   // B10 (r=9,c=1) = Total School Days
   // B11 (r=10,c=1) = Library Hours per Day
-  setCell(6, 0, 'GENERAL POPULATION & SCHEDULE INFORMATION');
-  setCell(7, 0, 'Total Student Population');
-  setCell(7, 1, report.totalStudentPopulation, { z: '#,##0' });
+  const firstSecRow = 14; // 0-indexed -> Excel row 15
+  const firstExcelRow = firstSecRow + 1;
+  const lastExcelRow = firstSecRow + report.sections.length;
 
-  setCell(8, 0, 'Total Faculty Population');
+  setCell(6, 0, 'GENERAL POPULATION & SCHEDULE SUMMARY (AUTOMATICALLY COMPUTED)');
+  setCell(7, 0, 'Total Student Population (Month Summary)');
+  setCell(7, 1, report.totalStudentPopulation, {
+    f: `SUM(B${firstExcelRow}:B${lastExcelRow})`,
+    z: '#,##0',
+  });
+
+  setCell(8, 0, 'Total Faculty Population (Month Summary)');
   setCell(8, 1, report.totalFacultyPopulation, { z: '#,##0' });
 
   setCell(9, 0, 'Total Number of School Days');
@@ -874,7 +881,6 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
   setCell(13, 3, 'Average Users per Hour');
   setCell(13, 4, '% of Students Using Section / Day');
 
-  const firstSecRow = 14; // 0-indexed -> Excel row 15
   report.sections.forEach((sec, idx) => {
     const r = firstSecRow + idx;
     const excelRow = r + 1;
@@ -901,8 +907,6 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
   // Overall Total Row
   const totalRow = firstSecRow + report.sections.length;
   const totalExcelRow = totalRow + 1;
-  const firstExcelRow = firstSecRow + 1;
-  const lastExcelRow = totalRow;
 
   setCell(totalRow, 0, 'OVERALL TOTAL (ALL 5 SECTIONS)');
   setCell(totalRow, 1, report.grandTotalUsers, {
