@@ -1683,16 +1683,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
               {/* Export Toolbar */}
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowSeatingReportModal(true)}
-                  className="px-3.5 py-2 rounded-xl bg-[#FAF5EE] hover:bg-[#F5EBDD] border border-[#A83232]/40 text-[#A83232] text-xs font-bold inline-flex items-center gap-2 cursor-pointer shadow-2xs transition active:scale-95"
-                  title="Generate Official LIRC Seating Statistics by Section Report"
-                >
-                  <Building2 className="w-3.5 h-3.5" />
-                  <span>LIRC Seating Statistics Report</span>
-                </button>
-
                 {generatedReport && (
                   <div className="relative" ref={exportDropdownRef}>
                     <button
