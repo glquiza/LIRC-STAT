@@ -75,9 +75,14 @@ export async function exportSeatingStatisticsToPDF(
   }
 
   doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(51, 47, 43);
+  doc.text(report.departmentName.toUpperCase(), pageWidth / 2, y + 6, { align: 'center' });
+
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(30, 27, 24);
-  doc.text(report.reportTitle, pageWidth / 2, y + 8, { align: 'center' });
+  doc.text(report.reportTitle, pageWidth / 2, y + 21, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -85,11 +90,11 @@ export async function exportSeatingStatisticsToPDF(
   doc.text(
     `${report.semester}, SY: ${report.schoolYear}   |   Reporting Period: ${report.monthLabel}`,
     pageWidth / 2,
-    y + 22,
+    y + 35,
     { align: 'center' }
   );
 
-  y += 32;
+  y += 45;
   doc.setDrawColor(214, 195, 169);
   doc.setLineWidth(1);
   doc.line(margin, y, pageWidth - margin, y);
@@ -449,6 +454,19 @@ export async function exportSeatingStatisticsToWord(
   }
 
   children.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 30 },
+      children: [
+        new TextRun({
+          text: report.departmentName.toUpperCase(),
+          bold: true,
+          size: 21,
+          color: '332F2B',
+          font: 'Calibri',
+        }),
+      ],
+    }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 30 },

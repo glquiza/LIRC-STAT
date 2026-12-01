@@ -527,6 +527,9 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                   />
 
                   <div className="mt-4 space-y-0.5">
+                    <p className="text-xs sm:text-sm font-bold text-[#332F2B] tracking-wider uppercase">
+                      {reportData.departmentName}
+                    </p>
                     <h4 className="text-sm sm:text-base font-heading font-bold text-[#1E1B18] tracking-wide uppercase">
                       {reportData.reportTitle}
                     </h4>
