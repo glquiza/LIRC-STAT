@@ -17,7 +17,13 @@ import {
   WidthType,
 } from 'docx';
 import { ComputedStatisticalReport } from '../types/lirc';
-import { formatSlotLabel, formatSlotRangeLabel, formatTimestampPHT } from './statistics';
+import {
+  formatSlotLabel,
+  formatSlotRangeLabel,
+  formatTimestampPHT,
+  getCleanRecordNotes,
+  getRecordFacultyCount,
+} from './statistics';
 import { renderAreaComparisonChart, renderHourlyOccupancyChart } from './chartRenderer';
 
 function sanitizeFileSlug(label: string): string {
@@ -54,6 +60,7 @@ export function exportStatisticalReportToExcel(
     [],
     ['EXECUTIVE STATISTICAL HIGHLIGHTS'],
     ['Overall Recorded Occupancy (All 6 Library Areas)', report.overallTotal],
+    ['Observed Faculty Headcount (Total)', report.totalFacultyCount || 0],
     ['Operating Days Covered', report.totalOperatingDays],
     ['Average Daily Occupancy', report.dailyAverageOccupancy],
     ['Peak Library Area', report.peakArea ? `${report.peakArea.areaName} (${report.peakArea.total.toLocaleString()} • ${report.peakArea.sharePercent}%)` : 'N/A'],
@@ -247,7 +254,8 @@ export function exportStatisticalReportToExcel(
       'Date',
       'Time Interval',
       'Library Area',
-      'Occupancy Count',
+      'Student Headcount',
+      'Faculty Headcount',
       'Recorded By',
       'Server Recorded At (PHT)',
       'Corrected?',
@@ -261,11 +269,12 @@ export function exportStatisticalReportToExcel(
       formatSlotRangeLabel(rec.time_slot),
       areaNameById.get(rec.area_id) || `Area #${rec.area_id}`,
       rec.occupancy_count,
+      getRecordFacultyCount(rec),
       rec.recorded_by_name || 'Student Assistant',
       formatTimestampPHT(rec.recorded_at),
       rec.is_corrected ? 'Yes' : 'No',
       rec.correction_reason || '',
-      rec.notes || '',
+      getCleanRecordNotes(rec.notes),
     ]);
   }
   const wsLogs = XLSX.utils.aoa_to_sheet(logRows);
@@ -273,7 +282,8 @@ export function exportStatisticalReportToExcel(
     { wch: 13 },
     { wch: 14 },
     { wch: 22 },
-    { wch: 16 },
+    { wch: 18 },
+    { wch: 18 },
     { wch: 24 },
     { wch: 22 },
     { wch: 12 },
@@ -908,7 +918,8 @@ export function exportStatisticalReportToCSV(report: ComputedStatisticalReport):
     'Date',
     'Time Slot',
     'Library Area',
-    'Occupancy Count',
+    'Student Headcount',
+    'Faculty Headcount',
     'Recorded By',
     'Server Recorded At (PHT)',
     'Corrected',
@@ -930,11 +941,12 @@ export function exportStatisticalReportToCSV(report: ComputedStatisticalReport):
       formatSlotRangeLabel(rec.time_slot),
       areaNameById.get(rec.area_id) || `Area #${rec.area_id}`,
       rec.occupancy_count,
+      getRecordFacultyCount(rec),
       rec.recorded_by_name || 'Student Assistant',
       formatTimestampPHT(rec.recorded_at),
       rec.is_corrected ? 'Yes' : 'No',
       rec.correction_reason || '',
-      rec.notes || '',
+      getCleanRecordNotes(rec.notes),
     ]
       .map(escapeCsv)
       .join(',')

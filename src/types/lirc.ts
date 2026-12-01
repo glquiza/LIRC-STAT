@@ -73,6 +73,7 @@ export interface OccupancyRecord {
   time_slot: string;   // '08:00' to '17:30'
   area_id: number;
   occupancy_count: number;
+  faculty_count?: number;
   recorded_by: string | null;
   recorded_by_name: string;
   session_id: number | null;
@@ -195,6 +196,7 @@ export const HOURLY_BRACKETS: HourlyBracketDefinition[] = [
 export interface AreaStatisticalSummary {
   area: LibraryArea;
   totalOccupancy: number;
+  totalFacultyCount?: number;
   dailyAverage: number;
   slotAverage: number;
   peakCount: number;
@@ -271,6 +273,7 @@ export interface ComputedStatisticalReport {
   periodLabel: string;
   generatedAt: string;
   overallTotal: number;
+  totalFacultyCount?: number;
   totalOperatingDays: number;
   totalSlotEntries: number;
   expectedTotalSlots: number;

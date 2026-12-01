@@ -37,12 +37,15 @@ import {
 } from '../types/lirc';
 import {
   computeStatisticalReport,
+  encodeRecordNotesWithFaculty,
   formatShortDate,
   formatSlotLabel,
   formatSlotRangeLabel,
   formatTimestampPHT,
+  getCleanRecordNotes,
   getDayOfWeekName,
   getLiteraryAreaColor,
+  getRecordFacultyCount,
   getTodayPHT,
 } from '../utils/statistics';
 import { CalendarActivity, formatActivityTimeRange } from '../utils/calendarActivities';
@@ -285,6 +288,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
   // Backfill modal
   const [backfillTarget, setBackfillTarget] = useState<MissingIntervalItem | null>(null);
   const [backfillCount, setBackfillCount] = useState<number>(0);
+  const [backfillFacultyCount, setBackfillFacultyCount] = useState<number>(0);
   const [backfillReason, setBackfillReason] = useState<string>('');
   const [backfillNotes, setBackfillNotes] = useState<string>('');
   const [savingBackfill, setSavingBackfill] = useState<boolean>(false);
@@ -467,15 +471,16 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
   );
 
   const handleExportFilteredCSV = () => {
-    const headers = ['Date', 'Time Slot', 'Library Area', 'Count', 'Recorded By', 'Corrected', 'Notes'];
+    const headers = ['Date', 'Time Slot', 'Library Area', 'Student Count', 'Faculty Count', 'Recorded By', 'Corrected', 'Notes'];
     const rows = filteredRecords.map((r) => [
       r.record_date,
       formatSlotRangeLabel(r.time_slot),
       areaById.get(r.area_id)?.name || `Area #${r.area_id}`,
       r.occupancy_count,
+      getRecordFacultyCount(r),
       `"${(r.recorded_by_name || '').replace(/"/g, '""')}"`,
       r.is_corrected ? 'Yes' : 'No',
-      `"${(r.notes || '').replace(/"/g, '""')}"`,
+      `"${getCleanRecordNotes(r.notes).replace(/"/g, '""')}"`,
     ]);
     const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -493,15 +498,16 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
   const handleExportSelectedRecordsCSV = () => {
     if (selectedRecordIds.size === 0) return;
     const selectedList = filteredRecords.filter((r) => selectedRecordIds.has(r.id));
-    const headers = ['Date', 'Time Slot', 'Library Area', 'Count', 'Recorded By', 'Corrected', 'Notes'];
+    const headers = ['Date', 'Time Slot', 'Library Area', 'Student Count', 'Faculty Count', 'Recorded By', 'Corrected', 'Notes'];
     const rows = selectedList.map((r) => [
       r.record_date,
       formatSlotRangeLabel(r.time_slot),
       areaById.get(r.area_id)?.name || `Area #${r.area_id}`,
       r.occupancy_count,
+      getRecordFacultyCount(r),
       `"${(r.recorded_by_name || '').replace(/"/g, '""')}"`,
       r.is_corrected ? 'Yes' : 'No',
-      `"${(r.notes || '').replace(/"/g, '""')}"`,
+      `"${getCleanRecordNotes(r.notes).replace(/"/g, '""')}"`,
     ]);
     const csv = [headers.join(','), ...rows.map((row) => row.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -544,13 +550,15 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
     e.preventDefault();
     if (!backfillTarget) return;
     setSavingBackfill(true);
+    const cleanFacultyCount = Math.max(0, Math.round(backfillFacultyCount));
+    const encodedNotes = encodeRecordNotesWithFaculty(backfillNotes.trim(), cleanFacultyCount);
     const { error } = await supabase.rpc('admin_backfill_missing_record', {
       p_record_date: backfillTarget.date,
       p_time_slot: backfillTarget.timeSlot,
       p_area_id: backfillTarget.areaId,
       p_occupancy_count: Math.round(backfillCount),
       p_reason: backfillReason.trim(),
-      p_notes: backfillNotes.trim(),
+      p_notes: encodedNotes,
     });
     setSavingBackfill(false);
 
@@ -561,6 +569,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
 
     onNotify('success', 'Missing interval recorded and saved to Activity Logs.');
     setBackfillTarget(null);
+    setBackfillFacultyCount(0);
     setBackfillReason('');
     setBackfillNotes('');
     await loadHistoricalRecords();
@@ -2085,8 +2094,8 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
 
             <form onSubmit={handleSubmitBackfill} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#332F2B] mb-1.5">
-                  Student Count
+                <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1.5">
+                  Observed Student Headcount
                 </label>
                 <div className="flex items-center justify-center gap-1 sm:gap-1.5">
                   <button
@@ -2138,6 +2147,78 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                   >
                     +10
                   </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1.5">
+                  Observed Faculty Headcount
+                </label>
+                <div className="flex items-center justify-center gap-1 sm:gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setBackfillFacultyCount((c) => Math.max(0, c - 5))}
+                    className="h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#332F2B] dark:text-[#F0E8DE] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Subtract 5"
+                  >
+                    -5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBackfillFacultyCount((c) => Math.max(0, c - 1))}
+                    className="w-9 sm:w-10 h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
+                    title="Subtract 1"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={backfillFacultyCount}
+                    onChange={(e) => setBackfillFacultyCount(Math.max(0, Number(e.target.value)))}
+                    className="flex-1 min-w-[50px] max-w-[96px] h-10 text-center rounded-xl bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] text-sm font-stat font-bold focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setBackfillFacultyCount((c) => Math.min(500, c + 1))}
+                    className="w-9 sm:w-10 h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 1"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBackfillFacultyCount((c) => Math.min(500, c + 5))}
+                    className="h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 5"
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBackfillFacultyCount((c) => Math.min(500, c + 10))}
+                    className="h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 10"
+                  >
+                    +10
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2 font-stat">
+                  {[0, 1, 2, 3, 5, 10].map((preset) => (
+                    <button
+                      key={`bf-fac-${preset}`}
+                      type="button"
+                      onClick={() => setBackfillFacultyCount(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                        backfillFacultyCount === preset
+                          ? 'bg-[#A83232] text-[#FFFFFF] border-[#A83232]'
+                          : 'bg-[#FFFFFF] dark:bg-[#1E1914] text-[#332F2B] dark:text-[#F0E8DE] border-[#E6D7C3] dark:border-[#383028] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -2315,8 +2396,15 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                               {area?.name}
                             </span>
                           </td>
-                          <td className="py-2.5 px-4 font-stat font-bold text-[#332F2B]">
-                            {rec.occupancy_count}
+                          <td className="py-2.5 px-4 font-stat font-bold text-[#332F2B] whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span>{rec.occupancy_count}</span>
+                              {getRecordFacultyCount(rec) > 0 && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
+                                  +{getRecordFacultyCount(rec)} faculty
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2.5 px-4 whitespace-nowrap">
                             {overCap ? (
@@ -2338,9 +2426,10 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                             {rec.is_corrected ? (
                               <span className="text-[#7D5B06]">
                                 <strong className="font-semibold">Reason:</strong> {rec.correction_reason}
+                                {getCleanRecordNotes(rec.notes) ? ` · ${getCleanRecordNotes(rec.notes)}` : ''}
                               </span>
                             ) : (
-                              rec.notes || '—'
+                              getCleanRecordNotes(rec.notes) || '—'
                             )}
                           </td>
                           <td className="py-2.5 px-4 text-right whitespace-nowrap">
@@ -2442,6 +2531,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                             onClick={() => {
                               setBackfillTarget(m);
                               setBackfillCount(10);
+                              setBackfillFacultyCount(0);
                               setBackfillReason('');
                               setBackfillNotes('');
                             }}

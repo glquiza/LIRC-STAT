@@ -56,6 +56,39 @@ export function getLiteraryAreaColor(code?: string, fallbackHex?: string): strin
   return fallbackHex || '#A83232';
 }
 
+const FACULTY_TAG_REGEX = /\[\[FACULTY:(\d+)\]\]\s*/i;
+
+export function getRecordFacultyCount(
+  record: Pick<OccupancyRecord, 'faculty_count' | 'notes'> | null | undefined
+): number {
+  if (!record) return 0;
+  if (typeof record.faculty_count === 'number' && !Number.isNaN(record.faculty_count)) {
+    return Math.max(0, Math.round(record.faculty_count));
+  }
+  const notes = record.notes || '';
+  const match = notes.match(FACULTY_TAG_REGEX);
+  if (match) {
+    const parsed = parseInt(match[1], 10);
+    return Number.isNaN(parsed) ? 0 : Math.max(0, parsed);
+  }
+  return 0;
+}
+
+export function getCleanRecordNotes(notes: string | null | undefined): string {
+  if (!notes) return '';
+  return notes.replace(FACULTY_TAG_REGEX, '').trim();
+}
+
+export function encodeRecordNotesWithFaculty(
+  notes: string | null | undefined,
+  facultyCount: number
+): string {
+  const clean = getCleanRecordNotes(notes);
+  const cleanFaculty = Math.max(0, Math.round(Number(facultyCount) || 0));
+  if (cleanFaculty <= 0) return clean;
+  return clean ? `[[FACULTY:${cleanFaculty}]] ${clean}` : `[[FACULTY:${cleanFaculty}]]`;
+}
+
 export function formatSlotLabel(slot: string, customSlots?: TimeSlotDefinition[]): string {
   const activeSlots = customSlots || getTimeSlotsFromCache();
   const found = activeSlots.find((s) => s.value === slot);
@@ -453,6 +486,7 @@ export function computeStatisticalReport(params: {
     number,
     {
       totalOccupancy: number;
+      totalFacultyCount: number;
       recordedSlotsCount: number;
       peakCount: number;
       peakDate: string;
@@ -463,6 +497,7 @@ export function computeStatisticalReport(params: {
   for (const area of sortedAreas) {
     areaAccum.set(area.id, {
       totalOccupancy: 0,
+      totalFacultyCount: 0,
       recordedSlotsCount: 0,
       peakCount: 0,
       peakDate: '—',
@@ -522,6 +557,7 @@ export function computeStatisticalReport(params: {
   }
 
   let overallTotal = 0;
+  let totalFacultyCount = 0;
   let correctedRecordsCount = 0;
 
   for (const rec of records) {
@@ -533,7 +569,9 @@ export function computeStatisticalReport(params: {
     }
 
     const count = Number(rec.occupancy_count) || 0;
+    const facCount = getRecordFacultyCount(rec);
     overallTotal += count;
+    totalFacultyCount += facCount;
     if (rec.is_corrected) correctedRecordsCount++;
 
     // Daily update
@@ -570,6 +608,7 @@ export function computeStatisticalReport(params: {
     const aAcc = areaAccum.get(rec.area_id);
     if (aAcc) {
       aAcc.totalOccupancy += count;
+      aAcc.totalFacultyCount += facCount;
       aAcc.recordedSlotsCount += 1;
       aAcc.datesActive.add(rec.record_date);
       if (count > aAcc.peakCount) {
@@ -642,6 +681,7 @@ export function computeStatisticalReport(params: {
         color_hex: getLiteraryAreaColor(area.code, area.color_hex),
       },
       totalOccupancy: acc.totalOccupancy,
+      totalFacultyCount: acc.totalFacultyCount,
       dailyAverage,
       slotAverage,
       peakCount: acc.peakCount,
@@ -762,6 +802,7 @@ export function computeStatisticalReport(params: {
       timeStyle: 'short',
     }),
     overallTotal,
+    totalFacultyCount,
     totalOperatingDays,
     totalSlotEntries: records.length,
     expectedTotalSlots,

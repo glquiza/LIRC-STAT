@@ -40,13 +40,16 @@ import {
   UserProfile,
 } from '../types/lirc';
 import {
+  encodeRecordNotesWithFaculty,
   formatShortDate,
   formatSlotLabel,
   formatSlotRangeLabel,
   formatTimestampPHT,
+  getCleanRecordNotes,
   getDayOfWeekName,
   getExpectedSlotsForDate,
   getLiteraryAreaColor,
+  getRecordFacultyCount,
   getTodayPHT,
   getSlotEndTimeLabel,
   isSlotCompleted,
@@ -236,6 +239,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   // Active recording form
   const [studentCount, setStudentCount] = useState<number>(15);
+  const [facultyCount, setFacultyCount] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
   const [fallbackSlot, setFallbackSlot] = useState<string>('17:00');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -243,6 +247,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   // Edit Existing Occupancy Record Modal state
   const [editingRecord, setEditingRecord] = useState<OccupancyRecord | null>(null);
   const [editCount, setEditCount] = useState<number>(0);
+  const [editFacultyCount, setEditFacultyCount] = useState<number>(0);
   const [editReason, setEditReason] = useState<string>('Updated occupancy count');
   const [editNotes, setEditNotes] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
@@ -250,6 +255,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   // Fill Missing Past Slot Modal state
   const [fillingSlot, setFillingSlot] = useState<{ area: LibraryArea; slot: string; date: string } | null>(null);
   const [fillCount, setFillCount] = useState<number>(0);
+  const [fillFacultyCount, setFillFacultyCount] = useState<number>(0);
   const [fillReason, setFillReason] = useState<string>('Recorded missed interval');
   const [fillNotes, setFillNotes] = useState<string>('');
   const [savingFill, setSavingFill] = useState<boolean>(false);
@@ -257,6 +263,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const openMissingSlotModal = (area: LibraryArea, slot: string, date?: string) => {
     setFillingSlot({ area, slot, date: date || todayDate });
     setFillCount(0);
+    setFillFacultyCount(0);
     setFillReason('Recorded missed interval');
     setFillNotes('');
   };
@@ -968,6 +975,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
     setMyActiveSession(data as MonitoringSession);
     setStudentCount(Math.min(area.capacity, 15));
+    setFacultyCount(0);
     setNotes('');
     setViewMode('session');
     showToast('success', `Now monitoring ${area.name}. Click "Exit Area" when finished.`);
@@ -1098,12 +1106,17 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       return;
     }
     if (Number.isNaN(studentCount) || studentCount < 0 || studentCount > 2000) {
-      showToast('error', 'Please enter a valid number between 0 and 2,000.');
+      showToast('error', 'Please enter a valid student headcount between 0 and 2,000.');
+      return;
+    }
+    if (Number.isNaN(facultyCount) || facultyCount < 0 || facultyCount > 500) {
+      showToast('error', 'Please enter a valid faculty headcount between 0 and 500.');
       return;
     }
 
     const cleanCount = Math.max(0, Math.round(studentCount));
-    const cleanNotes = notes.trim();
+    const cleanFacultyCount = Math.max(0, Math.round(facultyCount));
+    const cleanNotes = encodeRecordNotesWithFaculty(notes.trim(), cleanFacultyCount);
     const targetSlotToSubmit = intervalCountdown.isOperatingHours
       ? effectiveTargetSlot
       : fallbackSlot;
@@ -1116,6 +1129,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       time_slot: targetSlotToSubmit,
       area_id: activeArea.id,
       occupancy_count: cleanCount,
+      faculty_count: cleanFacultyCount,
       recorded_by: profile.id,
       recorded_by_name: profile.full_name || 'Staff',
       session_id: myActiveSession?.id || null,
@@ -1147,12 +1161,15 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setHistoryRecords((prev) => [optimisticRecord, ...prev.filter((r) => r.id !== tempId)]);
 
     // 3. Clear inputs & display success immediately
+    setFacultyCount(0);
     setNotes('');
     setSelectedCompletedSlot(null);
     setSubmitting(false);
     showToast(
       'success',
-      `Saved ${cleanCount} students for ${activeArea.name} (${formatSlotRangeLabel(targetSlotToSubmit)}).`
+      cleanFacultyCount > 0
+        ? `Saved ${cleanCount} students & ${cleanFacultyCount} faculty for ${activeArea.name} (${formatSlotRangeLabel(targetSlotToSubmit)}).`
+        : `Saved ${cleanCount} students for ${activeArea.name} (${formatSlotRangeLabel(targetSlotToSubmit)}).`
     );
 
     // 4. Asynchronously send network request to Supabase without blocking UI
@@ -1293,21 +1310,27 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const openEditRecordModal = (rec: OccupancyRecord) => {
     setEditingRecord(rec);
     setEditCount(rec.occupancy_count);
+    setEditFacultyCount(getRecordFacultyCount(rec));
     setEditReason(rec.correction_reason || 'Updated occupancy count');
-    setEditNotes(rec.notes || '');
+    setEditNotes(getCleanRecordNotes(rec.notes));
   };
 
   const handleSaveEditedRecord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRecord) return;
     if (Number.isNaN(editCount) || editCount < 0) {
-      showToast('error', 'Please enter a valid count (0 or greater).');
+      showToast('error', 'Please enter a valid student count (0 or greater).');
+      return;
+    }
+    if (Number.isNaN(editFacultyCount) || editFacultyCount < 0 || editFacultyCount > 500) {
+      showToast('error', 'Please enter a valid faculty count (0 to 500).');
       return;
     }
 
     setSavingEdit(true);
     const cleanCount = Math.max(0, Math.round(editCount));
-    const cleanNotes = editNotes.trim();
+    const cleanFacultyCount = Math.max(0, Math.round(editFacultyCount));
+    const cleanNotes = encodeRecordNotesWithFaculty(editNotes.trim(), cleanFacultyCount);
     const cleanReason = editReason.trim() || 'Direct count update by Student Assistant';
 
     // Immediate optimistic update in state and local storage
@@ -1317,7 +1340,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           ? {
               ...r,
               occupancy_count: cleanCount,
-              notes: cleanNotes || r.notes,
+              faculty_count: cleanFacultyCount,
+              notes: cleanNotes,
               is_corrected: true,
               last_corrected_at: new Date().toISOString(),
             }
@@ -1330,7 +1354,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           ? {
               ...r,
               occupancy_count: cleanCount,
-              notes: cleanNotes || r.notes,
+              faculty_count: cleanFacultyCount,
+              notes: cleanNotes,
               is_corrected: true,
               last_corrected_at: new Date().toISOString(),
             }
@@ -1374,7 +1399,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const targetAreaName = areaById.get(editingRecord.area_id)?.name || 'Area';
     showToast(
       'success',
-      `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students.`
+      cleanFacultyCount > 0
+        ? `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students & ${cleanFacultyCount} faculty.`
+        : `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students.`
     );
     setEditingRecord(null);
     await loadDashboardData();
@@ -1387,13 +1414,20 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     e.preventDefault();
     if (!fillingSlot) return;
     if (Number.isNaN(fillCount) || fillCount < 0 || fillCount > 2000) {
-      showToast('error', 'Please enter a valid number between 0 and 2,000.');
+      showToast('error', 'Please enter a valid student headcount between 0 and 2,000.');
+      return;
+    }
+    if (Number.isNaN(fillFacultyCount) || fillFacultyCount < 0 || fillFacultyCount > 500) {
+      showToast('error', 'Please enter a valid faculty headcount between 0 and 500.');
       return;
     }
 
     const cleanCount = Math.max(0, Math.round(fillCount));
+    const cleanFacultyCount = Math.max(0, Math.round(fillFacultyCount));
     const cleanReason = fillReason.trim() || 'Recorded missed interval';
-    const cleanNotes = fillNotes.trim();
+    const rawUserNotes = fillNotes.trim();
+    const encodedNotes = encodeRecordNotesWithFaculty(rawUserNotes, cleanFacultyCount);
+    const encodedFallbackNotes = encodeRecordNotesWithFaculty(rawUserNotes || cleanReason, cleanFacultyCount);
     const targetArea = fillingSlot.area;
     const targetSlot = fillingSlot.slot;
     const targetDate = fillingSlot.date;
@@ -1406,10 +1440,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       time_slot: targetSlot,
       area_id: targetArea.id,
       occupancy_count: cleanCount,
+      faculty_count: cleanFacultyCount,
       recorded_by: profile.id,
       recorded_by_name: profile.full_name || 'Staff',
       session_id: myActiveSession?.id || null,
-      notes: cleanNotes || cleanReason,
+      notes: encodedFallbackNotes,
       recorded_at: new Date().toISOString(),
       is_off_hours_entry: !intervalCountdown.isOperatingHours,
       is_corrected: false,
@@ -1443,7 +1478,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setSavingFill(false);
     showToast(
       'success',
-      `Recorded ${cleanCount} students for ${targetArea.name} (${formatSlotRangeLabel(targetSlot)}).`
+      cleanFacultyCount > 0
+        ? `Recorded ${cleanCount} students & ${cleanFacultyCount} faculty for ${targetArea.name} (${formatSlotRangeLabel(targetSlot)}).`
+        : `Recorded ${cleanCount} students for ${targetArea.name} (${formatSlotRangeLabel(targetSlot)}).`
     );
 
     // 4. Asynchronously send network request to Supabase without blocking UI
@@ -1455,7 +1492,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           p_area_id: targetArea.id,
           p_occupancy_count: cleanCount,
           p_reason: cleanReason,
-          p_notes: cleanNotes,
+          p_notes: encodedNotes,
         });
 
         let savedRecord: OccupancyRecord | null = data as OccupancyRecord;
@@ -1471,7 +1508,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               recorded_by: profile.id,
               recorded_by_name: profile.full_name,
               session_id: myActiveSession?.id || null,
-              notes: cleanNotes || cleanReason,
+              notes: encodedFallbackNotes,
             })
             .select()
             .single();
@@ -3211,12 +3248,97 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     </div>
                   </div>
 
-                  {studentCount > activeArea.capacity && (
+                  {studentCount + facultyCount > activeArea.capacity && (
                     <p className="text-xs text-[#7D5B06] mt-2 flex items-center gap-1">
                       <AlertTriangle className="w-3.5 h-3.5" />
-                      Count exceeds seating capacity ({activeArea.capacity}). Please verify before submitting.
+                      Total headcount ({studentCount + facultyCount}) exceeds seating capacity ({activeArea.capacity}). Please verify before submitting.
                     </p>
                   )}
+                </div>
+
+                {/* Observed Faculty Headcount */}
+                <div className="pt-2 border-t border-[#E6D7C3]/60 dark:border-[#383028]">
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-2">
+                    Observed Faculty Headcount
+                  </label>
+                  <div className={`space-y-2.5 ${isSubmissionLocked ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
+                      <button
+                        type="button"
+                        disabled={isSubmissionLocked}
+                        onClick={() => setFacultyCount((c) => Math.max(0, c - 5))}
+                        className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#332F2B] dark:text-[#F0E8DE] text-xs font-bold font-stat cursor-pointer transition shadow-2xs disabled:opacity-50 shrink-0"
+                        title="Subtract 5 faculty"
+                      >
+                        -5
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSubmissionLocked}
+                        onClick={() => setFacultyCount((c) => Math.max(0, c - 1))}
+                        className="w-8 sm:w-10 h-9 sm:h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs disabled:opacity-50 shrink-0"
+                        aria-label="Decrease faculty count"
+                        title="Subtract 1 faculty"
+                      >
+                        <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        disabled={isSubmissionLocked}
+                        value={facultyCount}
+                        onChange={(e) => setFacultyCount(Math.max(0, Number(e.target.value)))}
+                        className="flex-1 max-w-[96px] h-9 sm:h-10 text-center rounded-xl bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] font-stat font-bold text-lg sm:text-xl focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] disabled:bg-gray-100 dark:disabled:bg-gray-900"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSubmissionLocked}
+                        onClick={() => setFacultyCount((c) => Math.min(500, c + 1))}
+                        className="w-8 sm:w-10 h-9 sm:h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs disabled:opacity-50 shrink-0"
+                        aria-label="Increase faculty count"
+                        title="Add 1 faculty"
+                      >
+                        <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSubmissionLocked}
+                        onClick={() => setFacultyCount((c) => Math.min(500, c + 5))}
+                        className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] text-xs font-bold font-stat cursor-pointer transition shadow-2xs disabled:opacity-50 shrink-0"
+                        title="Add 5 faculty"
+                      >
+                        +5
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSubmissionLocked}
+                        onClick={() => setFacultyCount((c) => Math.min(500, c + 10))}
+                        className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] text-xs font-bold font-stat cursor-pointer transition shadow-2xs disabled:opacity-50 shrink-0"
+                        title="Add 10 faculty"
+                      >
+                        +10
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 font-stat">
+                      {[0, 1, 2, 3, 5, 10].map((preset) => (
+                        <button
+                          key={`fac-${preset}`}
+                          type="button"
+                          disabled={isSubmissionLocked}
+                          onClick={() => setFacultyCount(preset)}
+                          className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold border transition cursor-pointer disabled:opacity-50 ${
+                            facultyCount === preset
+                              ? 'bg-[#A83232] text-[#FFFFFF] border-[#A83232]'
+                              : 'bg-[#FFFFFF] dark:bg-[#1E1914] text-[#332F2B] dark:text-[#F0E8DE] border-[#E6D7C3] dark:border-[#383028] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C]'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
@@ -3345,11 +3467,20 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       {rec ? (
                         <span
-                          className="font-stat font-bold text-sm text-[#332F2B] dark:text-[#FFFFFF] inline-flex items-center gap-1.5"
-                          title={`${rec.occupancy_count} students`}
+                          className="font-stat font-bold text-sm text-[#332F2B] dark:text-[#FFFFFF] inline-flex items-center gap-1.5 flex-wrap"
+                          title={
+                            getRecordFacultyCount(rec) > 0
+                              ? `${rec.occupancy_count} students, ${getRecordFacultyCount(rec)} faculty`
+                              : `${rec.occupancy_count} students`
+                          }
                         >
                           {rec.occupancy_count}
                           <Users className="w-3.5 h-3.5 text-[#6E665E]" />
+                          {getRecordFacultyCount(rec) > 0 && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
+                              +{getRecordFacultyCount(rec)} fac
+                            </span>
+                          )}
                         </span>
                       ) : isPendingSubmission ? (
                         <span className="font-stat text-[11px] font-bold text-[#A83232]">
@@ -3635,10 +3766,15 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                                   </button>
                                 </div>
                               ) : (
-                                <div className="inline-flex items-center gap-1.5 group">
+                                <div className="inline-flex items-center gap-1.5 group flex-wrap">
                                   <span className="font-bold text-[#332F2B] text-sm">
                                     {rec.occupancy_count}
                                   </span>
+                                  {getRecordFacultyCount(rec) > 0 && (
+                                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50 whitespace-nowrap">
+                                      +{getRecordFacultyCount(rec)} faculty
+                                    </span>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -3665,7 +3801,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               )}
                             </td>
                             <td className="py-2.5 px-4 text-[#332F2B] whitespace-nowrap">{rec.recorded_by_name}</td>
-                            <td className="py-2.5 px-4 text-[#6E665E]">{rec.notes || '—'}</td>
+                            <td className="py-2.5 px-4 text-[#6E665E]">{getCleanRecordNotes(rec.notes) || '—'}</td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <div className="inline-flex items-center justify-end gap-1.5">
                                 {inlineEditId === rec.id ? (
@@ -3777,16 +3913,18 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             </div>
 
             <form onSubmit={handleSaveEditedRecord} className="space-y-4">
-              <div className="p-3 rounded-xl bg-[#F5EBDD] text-xs text-[#332F2B] flex justify-between items-center">
+              <div className="p-3 rounded-xl bg-[#F5EBDD] dark:bg-[#25201A] text-xs text-[#332F2B] dark:text-[#F0E8DE] flex justify-between items-center gap-2">
                 <span>Current recorded count:</span>
                 <strong className="font-stat text-sm">
                   {editingRecord.occupancy_count} students
+                  {getRecordFacultyCount(editingRecord) > 0 &&
+                    ` · ${getRecordFacultyCount(editingRecord)} faculty`}
                 </strong>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#332F2B] mb-1.5">
-                  Direct Student Count
+                <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1.5">
+                  Observed Student Headcount
                 </label>
                 <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
                   <button
@@ -3879,7 +4017,81 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#332F2B] mb-1">
+                <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1.5">
+                  Observed Faculty Headcount
+                </label>
+                <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
+                  <button
+                    type="button"
+                    onClick={() => setEditFacultyCount((c) => Math.max(0, c - 5))}
+                    className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#332F2B] dark:text-[#F0E8DE] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Subtract 5"
+                  >
+                    -5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditFacultyCount((c) => Math.max(0, c - 1))}
+                    className="w-8 sm:w-10 h-9 sm:h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
+                    title="Subtract 1"
+                  >
+                    <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={editFacultyCount}
+                    onChange={(e) => setEditFacultyCount(Math.max(0, Number(e.target.value)))}
+                    className="flex-1 max-w-[80px] sm:max-w-[100px] h-9 sm:h-10 text-center rounded-xl bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] font-stat font-bold text-lg sm:text-xl focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setEditFacultyCount((c) => Math.min(500, c + 1))}
+                    className="w-8 sm:w-10 h-9 sm:h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 1"
+                  >
+                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditFacultyCount((c) => Math.min(500, c + 5))}
+                    className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 5"
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditFacultyCount((c) => Math.min(500, c + 10))}
+                    className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 10"
+                  >
+                    +10
+                  </button>
+                </div>
+
+                {/* Faculty Quick Presets */}
+                <div className="flex flex-wrap items-center gap-1.5 font-stat mt-2">
+                  {[0, 1, 2, 3, 5, 10].map((preset) => (
+                    <button
+                      key={`edit-fac-${preset}`}
+                      type="button"
+                      onClick={() => setEditFacultyCount(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                        editFacultyCount === preset
+                          ? 'bg-[#A83232] text-[#FFFFFF] border-[#A83232]'
+                          : 'bg-[#FFFFFF] dark:bg-[#1E1914] text-[#332F2B] dark:text-[#F0E8DE] border-[#E6D7C3] dark:border-[#383028] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
                   Note (Optional)
                 </label>
                 <input
@@ -3904,7 +4116,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   disabled={savingEdit}
                   className="h-9 px-4 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-[#FFFFFF] text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {savingEdit ? 'Saving...' : 'Save Student Count'}
+                  {savingEdit ? 'Saving...' : 'Save Headcount'}
                 </button>
               </div>
             </form>
@@ -4009,6 +4221,80 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                       }`}
                     >
                       {preset === fillingSlot.area.capacity ? `Max (${preset})` : preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1.5">
+                  Observed Faculty Headcount
+                </label>
+                <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
+                  <button
+                    type="button"
+                    onClick={() => setFillFacultyCount((c) => Math.max(0, c - 5))}
+                    className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#332F2B] dark:text-[#F0E8DE] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Subtract 5"
+                  >
+                    -5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFillFacultyCount((c) => Math.max(0, c - 1))}
+                    className="w-8 sm:w-10 h-9 sm:h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
+                    title="Subtract 1"
+                  >
+                    <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={fillFacultyCount}
+                    onChange={(e) => setFillFacultyCount(Math.max(0, Number(e.target.value)))}
+                    className="flex-1 max-w-[80px] sm:max-w-[100px] h-9 sm:h-10 text-center rounded-xl bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] font-stat font-bold text-lg sm:text-xl focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFillFacultyCount((c) => Math.min(500, c + 1))}
+                    className="w-8 sm:w-10 h-9 sm:h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 1"
+                  >
+                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFillFacultyCount((c) => Math.min(500, c + 5))}
+                    className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 5"
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFillFacultyCount((c) => Math.min(500, c + 10))}
+                    className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
+                    title="Add 10"
+                  >
+                    +10
+                  </button>
+                </div>
+
+                {/* Faculty Preset Pills */}
+                <div className="flex flex-wrap items-center gap-1.5 mt-2 font-stat">
+                  {[0, 1, 2, 3, 5, 10].map((preset) => (
+                    <button
+                      key={`fill-fac-${preset}`}
+                      type="button"
+                      onClick={() => setFillFacultyCount(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                        fillFacultyCount === preset
+                          ? 'bg-[#A83232] text-[#FFFFFF] border-[#A83232]'
+                          : 'bg-[#FFFFFF] dark:bg-[#1E1914] text-[#332F2B] dark:text-[#F0E8DE] border-[#E6D7C3] dark:border-[#383028] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C]'
+                      }`}
+                    >
+                      {preset}
                     </button>
                   ))}
                 </div>

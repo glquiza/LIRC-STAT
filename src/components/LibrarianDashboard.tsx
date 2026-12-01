@@ -62,6 +62,7 @@ import {
   getExpectedSlotsForDate,
   getLiteraryAreaColor,
   getMonthDateRange,
+  getRecordFacultyCount,
   getTodayPHT,
   MONTH_NAMES,
 } from '../utils/statistics';
@@ -929,7 +930,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
               <div className="text-xl sm:text-3xl font-stat font-bold text-[#332F2B] mt-1">
                 {dailyComputed.overallTotal.toLocaleString()}
               </div>
-              <div className="text-[10px] sm:text-xs text-[#6E665E] mt-0.5 truncate">Across all 6 library areas</div>
+              <div className="text-[10px] sm:text-xs text-[#6E665E] mt-0.5 truncate">
+                {(dailyComputed.totalFacultyCount || 0) > 0
+                  ? `Students · +${(dailyComputed.totalFacultyCount || 0).toLocaleString()} faculty observed`
+                  : 'Across all 6 library areas'}
+              </div>
             </div>
 
             <div className="lib-kpi-card literary-card p-3.5 sm:p-5 relative overflow-hidden shadow-xs">
@@ -1396,8 +1401,20 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                           return (
                             <td key={area.id} className="py-2.5 px-4 text-right font-stat">
                               {rec ? (
-                                <span className="font-semibold text-[#332F2B]">
+                                <span
+                                  className="font-semibold text-[#332F2B] inline-flex items-center justify-end gap-1"
+                                  title={
+                                    getRecordFacultyCount(rec) > 0
+                                      ? `${rec.occupancy_count} students, ${getRecordFacultyCount(rec)} faculty`
+                                      : `${rec.occupancy_count} students`
+                                  }
+                                >
                                   {rec.occupancy_count}
+                                  {getRecordFacultyCount(rec) > 0 && (
+                                    <span className="text-[10px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
+                                      +{getRecordFacultyCount(rec)}f
+                                    </span>
+                                  )}
                                 </span>
                               ) : isDue ? (
                                 <button
