@@ -530,7 +530,7 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                 <div className="px-5 sm:px-8 pt-4 pb-6 sm:pb-8 space-y-6">
                   <div className="flex flex-col items-center text-center pb-5 border-b-2 border-[#A83232]/25">
                     <div className="space-y-0.5">
-                      <p className="text-xs sm:text-sm font-bold text-[#332F2B] tracking-wider uppercase">
+                      <p className="text-sm sm:text-base font-heading font-bold text-[#1E1B18] tracking-wide uppercase">
                         {reportData.departmentName}
                       </p>
                       <h4 className="text-sm sm:text-base font-heading font-bold text-[#1E1B18] tracking-wide uppercase">

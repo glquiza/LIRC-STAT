@@ -77,14 +77,10 @@ export async function exportSeatingStatisticsToPDF(
   }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(51, 47, 43);
-  doc.text(report.departmentName.toUpperCase(), pageWidth / 2, y + 6, { align: 'center' });
-
-  doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
   doc.setTextColor(30, 27, 24);
-  doc.text(report.reportTitle, pageWidth / 2, y + 21, { align: 'center' });
+  doc.text(report.departmentName.toUpperCase(), pageWidth / 2, y + 6, { align: 'center' });
+  doc.text(report.reportTitle, pageWidth / 2, y + 22, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -92,11 +88,11 @@ export async function exportSeatingStatisticsToPDF(
   doc.text(
     `${report.semester}, SY: ${report.schoolYear}   |   Reporting Period: ${report.monthLabel}`,
     pageWidth / 2,
-    y + 35,
+    y + 36,
     { align: 'center' }
   );
 
-  y += 45;
+  y += 46;
   doc.setDrawColor(214, 195, 169);
   doc.setLineWidth(1);
   doc.line(margin, y, pageWidth - margin, y);
@@ -464,8 +460,8 @@ export async function exportSeatingStatisticsToWord(
         new TextRun({
           text: report.departmentName.toUpperCase(),
           bold: true,
-          size: 21,
-          color: '332F2B',
+          size: 23,
+          color: '1E1B18',
           font: 'Calibri',
         }),
       ],
