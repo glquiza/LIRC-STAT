@@ -3,6 +3,7 @@ import {
   Activity,
   AlertCircle,
   ArrowUpRight,
+  BookOpen,
   Building2,
   Calendar,
   CheckCircle2,
@@ -84,6 +85,7 @@ import { LibrarianAreaAssignments } from './LibrarianAreaAssignments';
 import { LibrarianAdvancedSettings } from './LibrarianAdvancedSettings';
 import { SeatingStatisticsReportModal } from './SeatingStatisticsReportModal';
 import { SeatingStatisticsByUserModal } from './SeatingStatisticsByUserModal';
+import { AnnualSeatingReportModal } from './AnnualSeatingReportModal';
 import {
   fetchInstitutionalSettings,
   getInstitutionalSettingsFromCache,
@@ -180,6 +182,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
   const [showSeatingReportModal, setShowSeatingReportModal] = useState<boolean>(false);
   const [showSeatingByUserModal, setShowSeatingByUserModal] = useState<boolean>(false);
+  const [showAnnualSeatingModal, setShowAnnualSeatingModal] = useState<boolean>(false);
   const [advancedSettingsInitialSection, setAdvancedSettingsInitialSection] = useState<
     'closures' | 'hour_closures' | 'intervals' | 'areas' | 'population' | undefined
   >(undefined);
@@ -1754,6 +1757,28 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                           </div>
                         </button>
 
+                        {/* Official Annual Seating Statistics Report */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportDropdownOpen(false);
+                            setShowAnnualSeatingModal(true);
+                          }}
+                          className="w-full text-left px-3 py-2.5 rounded-xl bg-[#FAF5EE] hover:bg-[#F5EBDD] border border-[#E6D7C3] transition flex items-center gap-3 cursor-pointer group"
+                        >
+                          <div className="w-8 h-8 rounded-lg bg-[#3B6EA5]/15 text-[#3B6EA5] flex items-center justify-center group-hover:bg-[#3B6EA5] group-hover:text-white transition">
+                            <BookOpen className="w-4 h-4" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-bold text-[#3B6EA5]">
+                              Annual Seating Statistics Report
+                            </div>
+                            <div className="text-[10px] text-[#6E665E]">
+                              Annual &amp; Semester Summary (PDF, Word &amp; Excel)
+                            </div>
+                          </div>
+                        </button>
+
                         <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-[#8C827A] uppercase tracking-wider border-t border-[#E6D7C3]/70">
                           Standard Statistical Formats
                         </div>
@@ -2418,6 +2443,36 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
               p_report_title: `LIRC Seating Statistics by User — ${monthLabel}`,
               p_export_format: format,
               p_period_label: monthLabel,
+              p_total_occupancy: grandTotal,
+              p_operating_days: schoolDays,
+            });
+          } catch {
+            // non-blocking audit log
+          }
+        }}
+      />
+
+      {/* Official Annual Seating Statistics Report Modal */}
+      <AnnualSeatingReportModal
+        isOpen={showAnnualSeatingModal}
+        onClose={() => setShowAnnualSeatingModal(false)}
+        profile={profile}
+        areas={areas}
+        calendarActivities={calendarActivities}
+        closedDaysOfWeek={closedDaysOfWeek}
+        temporaryHourClosures={temporaryHourClosures}
+        timeSlots={timeSlots}
+        institutionalSettings={institutionalSettings}
+        onInstitutionalSettingsUpdated={(nextSettings) => {
+          setInstitutionalSettings(nextSettings);
+        }}
+        onNotify={showToast}
+        onExportLogged={async (format, periodLabel, grandTotal, schoolDays) => {
+          try {
+            await supabase.rpc('log_report_export', {
+              p_report_title: `Annual Seating Statistics Report — ${periodLabel}`,
+              p_export_format: format,
+              p_period_label: periodLabel,
               p_total_occupancy: grandTotal,
               p_operating_days: schoolDays,
             });
