@@ -885,7 +885,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   required
                   value={violatorName}
                   onChange={(e) => setViolatorName(e.target.value)}
-                  placeholder="e.g. Juan Dela Cruz"
+                  placeholder="e.g. Gary Luis Alquiza"
                   className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
                 />
               </div>
@@ -900,8 +900,8 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                     required
                     value={studentId}
                     onChange={(e) => setStudentId(e.target.value)}
-                    placeholder="e.g. 2024-01234"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase"
+                    placeholder="e.g. 920155"
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase placeholder:normal-case"
                   />
                 </div>
                 <div>
@@ -913,7 +913,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                     required
                     value={course}
                     onChange={(e) => setCourse(e.target.value)}
-                    placeholder="e.g. BS Civil Engineering"
+                    placeholder="e.g. BSIT"
                     className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
                   />
                 </div>
