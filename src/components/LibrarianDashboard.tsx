@@ -3,6 +3,7 @@ import {
   Activity,
   AlertCircle,
   ArrowUpRight,
+  Building2,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -81,6 +82,13 @@ import { LibrarianRecordsAndLogs } from './LibrarianRecordsAndLogs';
 import { LibrarianAdminPanel } from './LibrarianAdminPanel';
 import { LibrarianAreaAssignments } from './LibrarianAreaAssignments';
 import { LibrarianAdvancedSettings } from './LibrarianAdvancedSettings';
+import { SeatingStatisticsReportModal } from './SeatingStatisticsReportModal';
+import {
+  fetchInstitutionalSettings,
+  getInstitutionalSettingsFromCache,
+  InstitutionalSettings,
+  subscribeToInstitutionalSettingsChanges,
+} from '../utils/institutionalSettings';
 import { AcademicLayout, NavItem, NotificationItem } from './AcademicLayout';
 import { topProgressBar } from './TopProgressBar';
 import {
@@ -169,6 +177,30 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   const [selectedAreaFilter, setSelectedAreaFilter] = useState<number | 'ALL'>('ALL');
   const [multiMonthReport, setMultiMonthReport] = useState<ComputedStatisticalReport | null>(null);
   const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+  const [showSeatingReportModal, setShowSeatingReportModal] = useState<boolean>(false);
+  const [advancedSettingsInitialSection, setAdvancedSettingsInitialSection] = useState<
+    'closures' | 'hour_closures' | 'intervals' | 'areas' | 'population' | undefined
+  >(undefined);
+  const [institutionalSettings, setInstitutionalSettings] = useState<InstitutionalSettings>(() =>
+    getInstitutionalSettingsFromCache()
+  );
+
+  // Sync institutional & population settings from Supabase and across tabs
+  useEffect(() => {
+    let mounted = true;
+    async function loadInstSettings() {
+      const fresh = await fetchInstitutionalSettings(supabase);
+      if (mounted) setInstitutionalSettings(fresh);
+    }
+    loadInstSettings();
+    const unsub = subscribeToInstitutionalSettingsChanges((next) => {
+      if (mounted) setInstitutionalSettings(next);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
 
   // Subscribe to real-time service station duty tracking (cross-network presence & broadcast)
   useEffect(() => {
@@ -1650,30 +1682,67 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
               </div>
 
               {/* Export Toolbar */}
-              {generatedReport && (
-                <div className="relative" ref={exportDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => setExportDropdownOpen((prev) => !prev)}
-                    className="px-4 py-2 rounded-xl bg-[#71865A] hover:bg-[#5E7149] text-white text-xs font-bold tracking-wider flex items-center gap-2 cursor-pointer shadow-sm transition active:scale-95"
-                    title="Export Report"
-                    aria-haspopup="true"
-                    aria-expanded={exportDropdownOpen}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>EXPORT</span>
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                        exportDropdownOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSeatingReportModal(true)}
+                  className="px-3.5 py-2 rounded-xl bg-[#FAF5EE] hover:bg-[#F5EBDD] border border-[#A83232]/40 text-[#A83232] text-xs font-bold inline-flex items-center gap-2 cursor-pointer shadow-2xs transition active:scale-95"
+                  title="Generate Official LIRC Seating Statistics by Section Report"
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>LIRC Seating Statistics Report</span>
+                </button>
 
-                  {exportDropdownOpen && (
-                    <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl border border-[#E6D7C3] shadow-xl p-2 z-50 animate-literary-fade space-y-1">
-                      <div className="px-3 py-1.5 text-[10px] font-bold text-[#8C827A] uppercase tracking-wider">
-                        Available Export Formats
-                      </div>
+                {generatedReport && (
+                  <div className="relative" ref={exportDropdownRef}>
+                    <button
+                      type="button"
+                      onClick={() => setExportDropdownOpen((prev) => !prev)}
+                      className="px-4 py-2 rounded-xl bg-[#71865A] hover:bg-[#5E7149] text-white text-xs font-bold tracking-wider flex items-center gap-2 cursor-pointer shadow-sm transition active:scale-95"
+                      title="Export Report"
+                      aria-haspopup="true"
+                      aria-expanded={exportDropdownOpen}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>EXPORT</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          exportDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {exportDropdownOpen && (
+                      <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl border border-[#E6D7C3] shadow-xl p-2 z-50 animate-literary-fade space-y-1">
+                        <div className="px-3 py-1.5 text-[10px] font-bold text-[#8C827A] uppercase tracking-wider">
+                          Official Institutional Report
+                        </div>
+
+                        {/* Official LIRC Seating Statistics Report */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportDropdownOpen(false);
+                            setShowSeatingReportModal(true);
+                          }}
+                          className="w-full text-left px-3 py-2.5 rounded-xl bg-[#FAF5EE] hover:bg-[#F5EBDD] border border-[#E6D7C3] transition flex items-center gap-3 cursor-pointer group"
+                        >
+                          <div className="w-8 h-8 rounded-lg bg-[#A83232]/15 text-[#A83232] flex items-center justify-center group-hover:bg-[#A83232] group-hover:text-white transition">
+                            <Building2 className="w-4 h-4" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-bold text-[#A83232]">
+                              LIRC Seating Statistics Report
+                            </div>
+                            <div className="text-[10px] text-[#6E665E]">
+                              Official monthly PDF, Word &amp; Excel
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-[#8C827A] uppercase tracking-wider border-t border-[#E6D7C3]/70">
+                          Standard Statistical Formats
+                        </div>
 
                       {/* Excel */}
                       <button
@@ -1749,7 +1818,8 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                     </div>
                   )}
                 </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
 
@@ -2271,8 +2341,49 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
             setTemporaryHourClosures(updatedHours);
             handleGenerateReport({ persistLog: false });
           }}
+          institutionalSettings={institutionalSettings}
+          onInstitutionalSettingsUpdated={(nextSettings) => {
+            setInstitutionalSettings(nextSettings);
+          }}
+          initialSection={advancedSettingsInitialSection}
         />
       )}
+
+      {/* Official LIRC Seating Statistics Report Modal */}
+      <SeatingStatisticsReportModal
+        isOpen={showSeatingReportModal}
+        onClose={() => setShowSeatingReportModal(false)}
+        profile={profile}
+        areas={areas}
+        initialMonth={reportMonth}
+        initialYear={reportYear}
+        calendarActivities={calendarActivities}
+        closedDaysOfWeek={closedDaysOfWeek}
+        temporaryHourClosures={temporaryHourClosures}
+        timeSlots={timeSlots}
+        institutionalSettings={institutionalSettings}
+        onInstitutionalSettingsUpdated={(nextSettings) => {
+          setInstitutionalSettings(nextSettings);
+        }}
+        onOpenAdvancedSettings={() => {
+          setAdvancedSettingsInitialSection('population');
+          setActiveTab('settings');
+        }}
+        onNotify={showToast}
+        onExportLogged={async (format, monthLabel, grandTotal, schoolDays) => {
+          try {
+            await supabase.rpc('log_report_export', {
+              p_report_title: `LIRC Seating Statistics by Section — ${monthLabel}`,
+              p_export_format: format,
+              p_period_label: monthLabel,
+              p_total_occupancy: grandTotal,
+              p_operating_days: schoolDays,
+            });
+          } catch {
+            // non-blocking audit log
+          }
+        }}
+      />
 
       {/* Calendar of Activities Management Modal */}
       <CalendarActivitiesModal

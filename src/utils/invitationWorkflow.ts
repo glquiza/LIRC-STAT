@@ -346,8 +346,23 @@ export function isCalendarCarrierProfile(profile: Partial<UserProfile> | null | 
   const un = profile.username || '';
   return (
     fn.startsWith('CALENDAR_ACTIVITY::') ||
+    fn === 'CALENDAR_MASTER_REGISTRY' ||
     sc.startsWith('CAL_ACT::') ||
+    sc === 'CAL_REGISTRY' ||
     un.startsWith('cal_')
+  );
+}
+
+export function isInstitutionalCarrierProfile(profile: Partial<UserProfile> | null | undefined): boolean {
+  if (!profile) return false;
+  const fn = profile.full_name || '';
+  const sc = profile.staff_code || '';
+  const un = profile.username || '';
+  return (
+    fn === 'INSTITUTIONAL_SETTINGS_REGISTRY' ||
+    fn.startsWith('INST_SETTINGS::') ||
+    sc === 'INST_SETTINGS' ||
+    un === 'inst_settings_registry'
   );
 }
 
@@ -356,6 +371,7 @@ export function isCarrierProfile(profile: Partial<UserProfile> | null | undefine
   return (
     isViolationsCarrierProfile(profile) ||
     isCalendarCarrierProfile(profile) ||
+    isInstitutionalCarrierProfile(profile) ||
     profile.shift_schedule === 'INVITE_CODE' ||
     (profile.full_name || '').startsWith(INVITE_PREFIX)
   );

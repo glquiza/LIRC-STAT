@@ -50,6 +50,11 @@ import {
   subscribeToAreaChanges,
 } from '../utils/areaManagement';
 import { CIRCULATION_AREA_ID, isNonStatisticalArea } from '../utils/invitationWorkflow';
+import {
+  getInstitutionalSettingsFromCache,
+  InstitutionalSettings,
+  saveInstitutionalSettings,
+} from '../utils/institutionalSettings';
 
 interface LibrarianAdvancedSettingsProps {
   profile: UserProfile;
@@ -62,9 +67,12 @@ interface LibrarianAdvancedSettingsProps {
   onTimeSlotsUpdated?: (slots: TimeSlotDefinition[]) => void;
   temporaryHourClosures?: TemporaryHourClosure[];
   onTemporaryHourClosuresUpdated?: (closures: TemporaryHourClosure[]) => void;
+  institutionalSettings?: InstitutionalSettings;
+  onInstitutionalSettingsUpdated?: (settings: InstitutionalSettings) => void;
+  initialSection?: SettingsSection;
 }
 
-type SettingsSection = 'closures' | 'hour_closures' | 'intervals' | 'areas';
+type SettingsSection = 'closures' | 'hour_closures' | 'intervals' | 'areas' | 'population';
 
 const ACADEMIC_PALETTE = [
   { name: 'Burgundy Crimson', hex: '#A83232' },
@@ -133,8 +141,49 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
   onTimeSlotsUpdated,
   temporaryHourClosures,
   onTemporaryHourClosuresUpdated,
+  institutionalSettings: initialInstSettings,
+  onInstitutionalSettingsUpdated,
+  initialSection,
 }) => {
-  const [activeSection, setActiveSection] = useState<SettingsSection>('closures');
+  const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection || 'closures');
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
+
+  // ---------------------------------------------------------------------------
+  // 0. INSTITUTIONAL & POPULATION SETTINGS STATE
+  // ---------------------------------------------------------------------------
+  const [instForm, setInstForm] = useState<InstitutionalSettings>(
+    () => initialInstSettings || getInstitutionalSettingsFromCache()
+  );
+  const [savingInstSettings, setSavingInstSettings] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (initialInstSettings) {
+      setInstForm(initialInstSettings);
+    }
+  }, [initialInstSettings]);
+
+  const handleSaveInstitutionalSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingInstSettings(true);
+    try {
+      const saved = await saveInstitutionalSettings(supabase, instForm, profile);
+      setInstForm(saved);
+      onInstitutionalSettingsUpdated?.(saved);
+      onNotify(
+        'success',
+        'Institutional & Population settings saved. Official Seating Statistics Reports will retrieve these automatically.'
+      );
+    } catch (err: any) {
+      onNotify('error', `Could not save institutional settings: ${err?.message || 'Error occurred'}`);
+    } finally {
+      setSavingInstSettings(false);
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // 1. WEEKLY DAY CLOSURE STATE
@@ -702,7 +751,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
           </div>
 
           {/* Section Pill Switcher */}
-          <div className="flex items-center p-1 rounded-2xl bg-white dark:bg-[#1A1612] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs self-start lg:self-center">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-white dark:bg-[#1A1612] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs self-start lg:self-center">
             <button
               type="button"
               onClick={() => setActiveSection('closures')}
@@ -794,9 +843,230 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                 {activeLibraryAreas.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('population')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+                activeSection === 'population'
+                  ? 'bg-[#A83232] text-white shadow-2xs'
+                  : 'text-[#6E665E] dark:text-[#A6998C] hover:text-[#332F2B] dark:hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Population &amp; Report Info</span>
+            </button>
           </div>
         </div>
       </div>
+
+      {/* =====================================================================
+          SECTION 0: INSTITUTIONAL & POPULATION SETTINGS (OFFICIAL REPORTS)
+      ===================================================================== */}
+      {activeSection === 'population' && (
+        <div className="space-y-5 animate-literary-fade">
+          <form onSubmit={handleSaveInstitutionalSettings} className="literary-card p-5 sm:p-6 space-y-6">
+            <div className="pb-4 border-b border-[#E6D7C3] dark:border-[#383028] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-2">
+                  <Users className="w-5 h-5 text-[#A83232]" />
+                  <span>Population &amp; Official Report Configuration</span>
+                </h2>
+                <p className="text-xs text-[#6E665E] dark:text-[#A6998C] mt-0.5">
+                  Configure total student &amp; faculty population, academic term, and default signatories. Automatically retrieved by the LIRC Seating Statistics Report.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingInstSettings}
+                className="px-4 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition shadow-2xs disabled:opacity-50 shrink-0"
+              >
+                <Check className="w-4 h-4" />
+                <span>{savingInstSettings ? 'Saving...' : 'Save Settings'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Population Group */}
+              <div className="p-4 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] space-y-4">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#A83232]">
+                  General Population (Denominator for Statistics)
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Total Student Population *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500000}
+                    value={instForm.totalStudentPopulation || ''}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({
+                        ...prev,
+                        totalStudentPopulation: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                      }))
+                    }
+                    placeholder="e.g. 4634"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                  <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-1">
+                    Used as the denominator for daily percentage of students using each library section.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Total Faculty Population
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    value={instForm.totalFacultyPopulation || ''}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({
+                        ...prev,
+                        totalFacultyPopulation: Math.max(0, Math.round(Number(e.target.value) || 0)),
+                      }))
+                    }
+                    placeholder="e.g. 109"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                  <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-1">
+                    Displayed in General Population Information (excluded from student percentage denominator).
+                  </p>
+                </div>
+              </div>
+
+              {/* Institutional Header & Term Group */}
+              <div className="p-4 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] space-y-4">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#A83232]">
+                  Institution &amp; Academic Term
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Institution Name
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.institutionName}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({ ...prev, institutionName: e.target.value }))
+                    }
+                    placeholder="COR JESU COLLEGE, INC."
+                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Center / Department Name
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.departmentName}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({ ...prev, departmentName: e.target.value }))
+                    }
+                    placeholder="Learning and Information Resource Center"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                      Default Semester
+                    </label>
+                    <select
+                      value={instForm.semester}
+                      onChange={(e) =>
+                        setInstForm((prev) => ({ ...prev, semester: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                    >
+                      <option value="First Semester">First Semester</option>
+                      <option value="Second Semester">Second Semester</option>
+                      <option value="Summer Term">Summer Term</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                      School Year
+                    </label>
+                    <input
+                      type="text"
+                      value={instForm.schoolYear}
+                      onChange={(e) =>
+                        setInstForm((prev) => ({ ...prev, schoolYear: e.target.value }))
+                      }
+                      placeholder="2026-2027"
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs font-stat font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Signatories Defaults */}
+            <div className="p-4 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] space-y-3">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#A83232]">
+                Default Report Signatories (Editable Before Every Export)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Default Prepared By Position
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.defaultPreparedByPosition}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({
+                        ...prev,
+                        defaultPreparedByPosition: e.target.value,
+                      }))
+                    }
+                    placeholder="Readers' Services Librarian"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Noted By (LIRC Director Name)
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.notedByName}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({ ...prev, notedByName: e.target.value }))
+                    }
+                    placeholder="e.g. MARIA LORENA M. ABANGAN, Ph.D."
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] mb-1">
+                    Noted By Position / Designation
+                  </label>
+                  <input
+                    type="text"
+                    value={instForm.notedByPosition}
+                    onChange={(e) =>
+                      setInstForm((prev) => ({ ...prev, notedByPosition: e.target.value }))
+                    }
+                    placeholder="LIRC Director"
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] text-xs text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                  />
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* =====================================================================
           SECTION 1: WEEKLY DAY CLOSURE
