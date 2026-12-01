@@ -48,9 +48,16 @@ export const AreaComparisonChart: React.FC<{
                     ({item.utilizationPercent}% util.)
                   </span>
                 </span>
-                <span className="font-stat font-bold text-[#332F2B]">
-                  {item.totalOccupancy.toLocaleString()}{' '}
-                  <span className="text-[#6E665E] font-normal">({item.sharePercent}%)</span>
+                <span className="font-stat font-bold text-[#332F2B] inline-flex items-center gap-1.5">
+                  <span>
+                    {item.totalOccupancy.toLocaleString()}{' '}
+                    <span className="text-[#6E665E] font-normal">({item.sharePercent}%)</span>
+                  </span>
+                  {item.totalFacultyCount > 0 && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FEF9EC] text-[#7D5B06] border border-[#E7B84B]/50">
+                      +{item.totalFacultyCount.toLocaleString()} fac
+                    </span>
+                  )}
                 </span>
               </div>
               <div className="w-full h-2.5 rounded-full bg-[#F5EBDD] overflow-hidden">
@@ -100,10 +107,19 @@ export const HourlyOccupancyChart: React.FC<{
               <div
                 key={h.hourKey}
                 className="flex-1 min-w-[38px] h-full flex flex-col justify-end items-center group"
-                title={`${h.label}: ${h.totalOccupancy.toLocaleString()} students (${h.averagePerSlot} avg/slot)`}
+                title={
+                  h.totalFacultyCount > 0
+                    ? `${h.label}: ${h.totalOccupancy.toLocaleString()} students, ${h.totalFacultyCount.toLocaleString()} faculty (${h.averagePerSlot} avg/slot)`
+                    : `${h.label}: ${h.totalOccupancy.toLocaleString()} students (${h.averagePerSlot} avg/slot)`
+                }
               >
                 <span className="text-[10px] font-stat font-bold text-[#332F2B] mb-1">
                   {h.totalOccupancy > 0 ? h.totalOccupancy.toLocaleString() : '0'}
+                  {h.totalFacultyCount > 0 && (
+                    <span className="block text-[9px] font-semibold text-[#7D5B06]">
+                      +{h.totalFacultyCount}f
+                    </span>
+                  )}
                 </span>
                 <div
                   className={`w-full max-w-[34px] rounded-t-md transition-all duration-300 ${
@@ -170,7 +186,11 @@ export const DailyTrendChart: React.FC<{
                 <div
                   key={dRow.date}
                   className="flex-1 min-w-[24px] h-full flex flex-col justify-end items-center group"
-                  title={`${dRow.formattedDate}: ${dRow.dailyTotal.toLocaleString()} students (${dRow.missingSlots} missing)`}
+                  title={
+                    dRow.dailyFacultyTotal > 0
+                      ? `${dRow.formattedDate}: ${dRow.dailyTotal.toLocaleString()} students, ${dRow.dailyFacultyTotal.toLocaleString()} faculty (${dRow.missingSlots} missing)`
+                      : `${dRow.formattedDate}: ${dRow.dailyTotal.toLocaleString()} students (${dRow.missingSlots} missing)`
+                  }
                 >
                   <span className="opacity-0 group-hover:opacity-100 transition text-[10px] font-stat font-bold text-[#332F2B] mb-0.5">
                     {dRow.dailyTotal.toLocaleString()}
@@ -232,8 +252,13 @@ export const MonthlySummaryChart: React.FC<{
                       ({m.operatingDays} days · avg {m.dailyAverage.toLocaleString()}/day)
                     </span>
                   </span>
-                  <span className="font-stat font-bold text-[#A83232]">
-                    {m.monthlyTotal.toLocaleString()}
+                  <span className="font-stat font-bold text-[#A83232] inline-flex items-center gap-1.5">
+                    <span>{m.monthlyTotal.toLocaleString()}</span>
+                    {m.monthlyFacultyTotal > 0 && (
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#FEF9EC] text-[#7D5B06] border border-[#E7B84B]/50">
+                        +{m.monthlyFacultyTotal.toLocaleString()} fac
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className="w-full h-2.5 rounded-full bg-[#F5EBDD] overflow-hidden">

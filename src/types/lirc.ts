@@ -196,7 +196,9 @@ export const HOURLY_BRACKETS: HourlyBracketDefinition[] = [
 export interface AreaStatisticalSummary {
   area: LibraryArea;
   totalOccupancy: number;
-  totalFacultyCount?: number;
+  totalFacultyCount: number;
+  facultyDailyAverage: number;
+  peakFacultyCount: number;
   dailyAverage: number;
   slotAverage: number;
   peakCount: number;
@@ -215,8 +217,10 @@ export interface HourlyStatisticalRow {
   label: string;
   shortLabel: string;
   areaTotals: Record<number, number>;
+  areaFacultyTotals: Record<number, number>;
   areaAverages: Record<number, number>;
   totalOccupancy: number;
+  totalFacultyCount: number;
   averagePerSlot: number;
   entriesCount: number;
 }
@@ -226,7 +230,9 @@ export interface DailyStatisticalRow {
   formattedDate: string;
   dayOfWeek: string;
   areaTotals: Record<number, number>;
+  areaFacultyTotals: Record<number, number>;
   dailyTotal: number;
+  dailyFacultyTotal: number;
   slotsRecorded: number;
   expectedSlots: number;
   missingSlots: number;
@@ -236,7 +242,9 @@ export interface MonthlyStatisticalRow {
   yearMonth: string; // 'YYYY-MM'
   label: string;     // 'November 2026'
   areaTotals: Record<number, number>;
+  areaFacultyTotals: Record<number, number>;
   monthlyTotal: number;
+  monthlyFacultyTotal: number;
   operatingDays: number;
   dailyAverage: number;
   slotsRecorded: number;
@@ -247,8 +255,10 @@ export interface SlotStatisticalRow {
   label: string;
   period: string;
   areaTotals: Record<number, number>;
+  areaFacultyTotals: Record<number, number>;
   areaAverages: Record<number, number>;
   totalAcrossAreas: number;
+  totalFacultyAcrossAreas: number;
   averageAcrossDays: number;
   isExcluded?: boolean;
   exclusionReason?: string;
@@ -273,7 +283,9 @@ export interface ComputedStatisticalReport {
   periodLabel: string;
   generatedAt: string;
   overallTotal: number;
-  totalFacultyCount?: number;
+  totalFacultyCount: number;
+  combinedOverallTotal: number;
+  dailyAverageFaculty: number;
   totalOperatingDays: number;
   totalSlotEntries: number;
   expectedTotalSlots: number;

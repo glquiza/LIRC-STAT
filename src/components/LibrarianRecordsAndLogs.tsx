@@ -2174,14 +2174,14 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                   <input
                     type="number"
                     min={0}
-                    max={500}
+                    max={2000}
                     value={backfillFacultyCount}
                     onChange={(e) => setBackfillFacultyCount(Math.max(0, Number(e.target.value)))}
                     className="flex-1 min-w-[50px] max-w-[96px] h-10 text-center rounded-xl bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] text-sm font-stat font-bold focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
                   />
                   <button
                     type="button"
-                    onClick={() => setBackfillFacultyCount((c) => Math.min(500, c + 1))}
+                    onClick={() => setBackfillFacultyCount((c) => Math.min(2000, c + 1))}
                     className="w-9 sm:w-10 h-10 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shadow-2xs shrink-0"
                     title="Add 1"
                   >
@@ -2189,7 +2189,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBackfillFacultyCount((c) => Math.min(500, c + 5))}
+                    onClick={() => setBackfillFacultyCount((c) => Math.min(2000, c + 5))}
                     className="h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
                     title="Add 5"
                   >
@@ -2197,7 +2197,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                   </button>
                   <button
                     type="button"
-                    onClick={() => setBackfillFacultyCount((c) => Math.min(500, c + 10))}
+                    onClick={() => setBackfillFacultyCount((c) => Math.min(2000, c + 10))}
                     className="h-10 px-2 sm:px-2.5 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#A83232] dark:text-[#E25D5D] font-bold text-xs font-stat cursor-pointer transition shadow-2xs shrink-0"
                     title="Add 10"
                   >
@@ -2205,7 +2205,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2 font-stat">
-                  {[0, 1, 2, 3, 5, 10].map((preset) => (
+                  {[0, 5, 10, 15, 20, 30].map((preset) => (
                     <button
                       key={`bf-fac-${preset}`}
                       type="button"
@@ -2351,7 +2351,8 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                       <th className="py-3 px-4 font-semibold">Date</th>
                       <th className="py-3 px-4 font-semibold whitespace-nowrap">Time Slot</th>
                       <th className="py-3 px-4 font-semibold whitespace-nowrap">Library Area</th>
-                      <th className="py-3 px-4 font-semibold whitespace-nowrap">Count</th>
+                      <th className="py-3 px-4 font-semibold whitespace-nowrap">Students</th>
+                      <th className="py-3 px-4 font-semibold whitespace-nowrap">Faculty</th>
                       <th className="py-3 px-4 font-semibold whitespace-nowrap">Status</th>
                       <th className="py-3 px-4 font-semibold whitespace-nowrap">Recorded By</th>
                       <th className="py-3 px-4 font-semibold whitespace-nowrap">Note / Reason</th>
@@ -2361,7 +2362,8 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                   <tbody className="divide-y divide-[#E6D7C3]/60">
                     {pagedRecords.map((rec) => {
                       const area = areaById.get(rec.area_id);
-                      const overCap = area ? rec.occupancy_count > area.capacity : false;
+                      const facCount = getRecordFacultyCount(rec);
+                      const overCap = area ? rec.occupancy_count + facCount > area.capacity : false;
                       const isSelected = selectedRecordIds.has(rec.id);
                       return (
                         <tr
@@ -2397,14 +2399,16 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                             </span>
                           </td>
                           <td className="py-2.5 px-4 font-stat font-bold text-[#332F2B] whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              <span>{rec.occupancy_count}</span>
-                              {getRecordFacultyCount(rec) > 0 && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
-                                  +{getRecordFacultyCount(rec)} faculty
-                                </span>
-                              )}
-                            </div>
+                            {rec.occupancy_count}
+                          </td>
+                          <td className="py-2.5 px-4 font-stat whitespace-nowrap">
+                            {facCount > 0 ? (
+                              <span className="font-bold text-[#7D5B06] dark:text-[#F5D075] px-2 py-0.5 rounded-md bg-[#FEF9EC] dark:bg-[#332512] border border-[#E7B84B]/50">
+                                {facCount}
+                              </span>
+                            ) : (
+                              <span className="text-[#A89F91]">0</span>
+                            )}
                           </td>
                           <td className="py-2.5 px-4 whitespace-nowrap">
                             {overCap ? (

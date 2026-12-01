@@ -922,18 +922,27 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
             </button>
           </div>
 
-          {/* 4 KPI Stat Cards */}
-          <div ref={kpiGridRef} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {/* 5 KPI Stat Cards */}
+          <div ref={kpiGridRef} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
             <div className="lib-kpi-card literary-card p-3.5 sm:p-5 relative overflow-hidden shadow-xs">
               <div className="h-1.5 w-full bg-gradient-to-r from-[#A83232] via-[#C96C32] to-[#E7B84B] absolute top-0 left-0" />
-              <div className="text-[11px] sm:text-xs font-medium text-[#6E665E]">Total Occupancy</div>
+              <div className="text-[11px] sm:text-xs font-medium text-[#6E665E]">Student Occupancy</div>
               <div className="text-xl sm:text-3xl font-stat font-bold text-[#332F2B] mt-1">
                 {dailyComputed.overallTotal.toLocaleString()}
               </div>
               <div className="text-[10px] sm:text-xs text-[#6E665E] mt-0.5 truncate">
-                {(dailyComputed.totalFacultyCount || 0) > 0
-                  ? `Students · +${(dailyComputed.totalFacultyCount || 0).toLocaleString()} faculty observed`
-                  : 'Across all 6 library areas'}
+                Combined: {dailyComputed.combinedOverallTotal.toLocaleString()}
+              </div>
+            </div>
+
+            <div className="lib-kpi-card literary-card p-3.5 sm:p-5 relative overflow-hidden shadow-xs">
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#B88412] via-[#E7B84B] to-[#F5C75A] absolute top-0 left-0" />
+              <div className="text-[11px] sm:text-xs font-medium text-[#6E665E]">Faculty Occupancy</div>
+              <div className="text-xl sm:text-3xl font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] mt-1">
+                {dailyComputed.totalFacultyCount.toLocaleString()}
+              </div>
+              <div className="text-[10px] sm:text-xs text-[#6E665E] mt-0.5 truncate">
+                Observed across all areas
               </div>
             </div>
 
@@ -963,7 +972,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
               </div>
             </div>
 
-            <div className="lib-kpi-card literary-card p-3.5 sm:p-5 relative overflow-hidden shadow-xs">
+            <div className="lib-kpi-card literary-card p-3.5 sm:p-5 relative overflow-hidden shadow-xs col-span-2 sm:col-span-1">
               <div className="h-1.5 w-full bg-gradient-to-r from-[#332F2B] to-[#5C544E] absolute top-0 left-0" />
               <div className="text-[11px] sm:text-xs font-medium text-[#6E665E]">Missing Intervals</div>
               <div className="text-xl sm:text-3xl font-stat font-bold text-[#A83232] mt-1">
@@ -1098,11 +1107,16 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-baseline justify-between mb-3">
-                        <span className="text-2xl font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE]">
-                          {item.totalOccupancy.toLocaleString()}
-                        </span>
-                        <span className="text-xs font-stat text-[#6E665E] dark:text-[#A89887]">
+                      <div className="flex items-baseline justify-between mb-3 gap-2">
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <span className="text-2xl font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                            {item.totalOccupancy.toLocaleString()}
+                          </span>
+                          <span className="text-[11px] font-stat font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
+                            {item.totalFacultyCount.toLocaleString()} faculty
+                          </span>
+                        </div>
+                        <span className="text-xs font-stat text-[#6E665E] dark:text-[#A89887] shrink-0">
                           Peak {item.peakCount} ({item.peakSlot})
                         </span>
                       </div>
@@ -1378,8 +1392,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                           {area.name}
                         </th>
                       ))}
-                    <th className="py-3 px-4 font-semibold text-right bg-[#F5EBDD]/60">
-                      Interval Total
+                    <th className="py-3 px-4 font-semibold text-right bg-[#FEF9EC]/70 whitespace-nowrap">
+                      Faculty
+                    </th>
+                    <th className="py-3 px-4 font-semibold text-right bg-[#F5EBDD]/60 whitespace-nowrap">
+                      Students Total
                     </th>
                   </tr>
                 </thead>
@@ -1390,6 +1407,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                     );
                     const isDue = expectedSlotsSelectedDate.includes(slot.value);
                     let rowSum = 0;
+                    let rowFacultySum = 0;
                     return (
                       <tr key={slot.value} className="hover:bg-[#FAF5EE]/70 transition-colors">
                         <td className="py-2.5 px-4 font-stat font-semibold text-[#332F2B] whitespace-nowrap">
@@ -1397,22 +1415,26 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                         </td>
                         {visibleAreas.map((area) => {
                           const rec = dailySlotAreaMap.get(`${slot.value}|${area.id}`);
-                          if (rec) rowSum += rec.occupancy_count;
+                          const fac = rec ? getRecordFacultyCount(rec) : 0;
+                          if (rec) {
+                            rowSum += rec.occupancy_count;
+                            rowFacultySum += fac;
+                          }
                           return (
                             <td key={area.id} className="py-2.5 px-4 text-right font-stat">
                               {rec ? (
                                 <span
                                   className="font-semibold text-[#332F2B] inline-flex items-center justify-end gap-1"
                                   title={
-                                    getRecordFacultyCount(rec) > 0
-                                      ? `${rec.occupancy_count} students, ${getRecordFacultyCount(rec)} faculty`
+                                    fac > 0
+                                      ? `${rec.occupancy_count} students, ${fac} faculty`
                                       : `${rec.occupancy_count} students`
                                   }
                                 >
                                   {rec.occupancy_count}
-                                  {getRecordFacultyCount(rec) > 0 && (
+                                  {fac > 0 && (
                                     <span className="text-[10px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
-                                      +{getRecordFacultyCount(rec)}f
+                                      +{fac}f
                                     </span>
                                   )}
                                 </span>
@@ -1430,6 +1452,9 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                             </td>
                           );
                         })}
+                        <td className="py-2.5 px-4 text-right font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC]/40">
+                          {rowFacultySum.toLocaleString()}
+                        </td>
                         <td className="py-2.5 px-4 text-right font-stat font-bold text-[#A83232] bg-[#FAF5EE]/60">
                           {rowSum.toLocaleString()}
                         </td>
@@ -1447,9 +1472,17 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                         return (
                           <td key={area.id} className="py-3 px-4 text-right font-stat">
                             {(stat?.totalOccupancy || 0).toLocaleString()}
+                            {(stat?.totalFacultyCount || 0) > 0 && (
+                              <span className="block text-[10px] font-normal text-[#F5D075]">
+                                +{(stat?.totalFacultyCount || 0).toLocaleString()} fac
+                              </span>
+                            )}
                           </td>
                         );
                       })}
+                    <td className="py-3 px-4 text-right text-[#F5D075] font-stat">
+                      {dailyComputed.totalFacultyCount.toLocaleString()}
+                    </td>
                     <td className="py-3 px-4 text-right text-[#E7B84B] font-stat">
                       {dailyComputed.overallTotal.toLocaleString()}
                     </td>
@@ -1723,18 +1756,30 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           {generatedReport && (
             <>
               {/* Report KPIs */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="literary-card p-5 relative overflow-hidden">
                   <div className="h-1 w-full bg-[#A83232] absolute top-0 left-0" />
-                  <div className="text-xs font-medium text-[#6E665E]">Overall Occupancy</div>
+                  <div className="text-xs font-medium text-[#6E665E]">Student Occupancy</div>
                   <div className="text-2xl font-stat font-bold text-[#332F2B] mt-1">
                     {generatedReport.overallTotal.toLocaleString()}
                   </div>
-                  <div className="text-xs text-[#6E665E]">{generatedReport.periodLabel}</div>
+                  <div className="text-xs text-[#6E665E]">
+                    Combined: {generatedReport.combinedOverallTotal.toLocaleString()}
+                  </div>
+                </div>
+                <div className="literary-card p-5 relative overflow-hidden">
+                  <div className="h-1 w-full bg-[#B88412] absolute top-0 left-0" />
+                  <div className="text-xs font-medium text-[#6E665E]">Faculty Occupancy</div>
+                  <div className="text-2xl font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] mt-1">
+                    {generatedReport.totalFacultyCount.toLocaleString()}
+                  </div>
+                  <div className="text-xs font-stat text-[#6E665E]">
+                    Avg {generatedReport.dailyAverageFaculty.toLocaleString()} / operating day
+                  </div>
                 </div>
                 <div className="literary-card p-5 relative overflow-hidden">
                   <div className="h-1 w-full bg-[#71865A] absolute top-0 left-0" />
-                  <div className="text-xs font-medium text-[#6E665E]">Daily Average</div>
+                  <div className="text-xs font-medium text-[#6E665E]">Daily Average (Students)</div>
                   <div className="text-2xl font-stat font-bold text-[#332F2B] mt-1">
                     {generatedReport.dailyAverageOccupancy.toLocaleString()}
                   </div>
@@ -1805,7 +1850,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
                 {reportTableTab === 'areas' && (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[620px]">
+                    <table className="w-full text-left text-xs min-w-[700px]">
                       <thead className="bg-[#FAF5EE] border-b border-[#E6D7C3] text-[#332F2B]">
                         <tr>
                           <th className="py-3 px-4 font-semibold sticky left-0 bg-[#FAF5EE] z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">Library Area</th>
@@ -1813,7 +1858,9 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                           <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Daily Avg</th>
                           <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Seat Util.</th>
                           <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Peak Count</th>
-                          <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Total</th>
+                          <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Students</th>
+                          <th className="py-3 px-4 font-semibold text-right bg-[#FEF9EC]/70 whitespace-nowrap">Faculty</th>
+                          <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Combined</th>
                           <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">Share</th>
                         </tr>
                       </thead>
@@ -1842,6 +1889,12 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                             <td className="py-2.5 px-4 text-right font-stat font-bold text-[#A83232]">
                               {item.totalOccupancy.toLocaleString()}
                             </td>
+                            <td className="py-2.5 px-4 text-right font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC]/40">
+                              {item.totalFacultyCount.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-stat font-bold text-[#332F2B]">
+                              {(item.totalOccupancy + item.totalFacultyCount).toLocaleString()}
+                            </td>
                             <td className="py-2.5 px-4 text-right font-stat">
                               {item.sharePercent}%
                             </td>
@@ -1862,6 +1915,12 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                           <td className="py-3 px-4 text-right text-[#E7B84B] font-stat">
                             {generatedReport.overallTotal.toLocaleString()}
                           </td>
+                          <td className="py-3 px-4 text-right text-[#F5D075] font-stat">
+                            {generatedReport.totalFacultyCount.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 text-right text-white font-stat">
+                            {generatedReport.combinedOverallTotal.toLocaleString()}
+                          </td>
                           <td className="py-3 px-4 text-right font-stat">100%</td>
                         </tr>
                       </tfoot>
@@ -1871,7 +1930,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
                 {reportTableTab === 'hourly' && (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[620px]">
+                    <table className="w-full text-left text-xs min-w-[680px]">
                       <thead className="bg-[#FAF5EE] border-b border-[#E6D7C3] text-[#332F2B]">
                         <tr>
                           <th className="py-3 px-4 font-semibold sticky left-0 bg-[#FAF5EE] z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">Hour</th>
@@ -1880,8 +1939,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                               {s.area.name}
                             </th>
                           ))}
+                          <th className="py-3 px-4 font-semibold text-right bg-[#FEF9EC]/70 whitespace-nowrap">
+                            Faculty
+                          </th>
                           <th className="py-3 px-4 font-semibold text-right bg-[#F5EBDD]/60 whitespace-nowrap">
-                            Total
+                            Students Total
                           </th>
                         </tr>
                       </thead>
@@ -1894,8 +1956,16 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                             {generatedReport.areaSummaries.map((s) => (
                               <td key={s.area.id} className="py-2.5 px-4 text-right font-stat">
                                 {(h.areaTotals[s.area.id] || 0).toLocaleString()}
+                                {(h.areaFacultyTotals[s.area.id] || 0) > 0 && (
+                                  <span className="ml-1 text-[10px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
+                                    +{h.areaFacultyTotals[s.area.id]}f
+                                  </span>
+                                )}
                               </td>
                             ))}
+                            <td className="py-2.5 px-4 text-right font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC]/40">
+                              {h.totalFacultyCount.toLocaleString()}
+                            </td>
                             <td className="py-2.5 px-4 text-right font-stat font-bold text-[#A83232] bg-[#FAF5EE]/60">
                               {h.totalOccupancy.toLocaleString()}
                             </td>
@@ -1908,7 +1978,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
                 {reportTableTab === 'daily' && (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[620px]">
+                    <table className="w-full text-left text-xs min-w-[680px]">
                       <thead className="bg-[#FAF5EE] border-b border-[#E6D7C3] text-[#332F2B]">
                         <tr>
                           <th className="py-3 px-4 font-semibold sticky left-0 bg-[#FAF5EE] z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">Date</th>
@@ -1917,8 +1987,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                               {s.area.name}
                             </th>
                           ))}
+                          <th className="py-3 px-4 font-semibold text-right bg-[#FEF9EC]/70 whitespace-nowrap">
+                            Faculty
+                          </th>
                           <th className="py-3 px-4 font-semibold text-right bg-[#F5EBDD]/60 whitespace-nowrap">
-                            Total
+                            Students Total
                           </th>
                         </tr>
                       </thead>
@@ -1931,8 +2004,16 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                             {generatedReport.areaSummaries.map((s) => (
                               <td key={s.area.id} className="py-2.5 px-4 text-right font-stat">
                                 {(d.areaTotals[s.area.id] || 0).toLocaleString()}
+                                {(d.areaFacultyTotals[s.area.id] || 0) > 0 && (
+                                  <span className="ml-1 text-[10px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
+                                    +{d.areaFacultyTotals[s.area.id]}f
+                                  </span>
+                                )}
                               </td>
                             ))}
+                            <td className="py-2.5 px-4 text-right font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC]/40">
+                              {d.dailyFacultyTotal.toLocaleString()}
+                            </td>
                             <td className="py-2.5 px-4 text-right font-stat font-bold text-[#A83232] bg-[#FAF5EE]/60">
                               {d.dailyTotal.toLocaleString()}
                             </td>
@@ -1945,7 +2026,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
                 {reportTableTab === 'monthly' && (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[620px]">
+                    <table className="w-full text-left text-xs min-w-[680px]">
                       <thead className="bg-[#FAF5EE] border-b border-[#E6D7C3] text-[#332F2B]">
                         <tr>
                           <th className="py-3 px-4 font-semibold sticky left-0 bg-[#FAF5EE] z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">Month</th>
@@ -1955,8 +2036,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                               {s.area.name}
                             </th>
                           ))}
+                          <th className="py-3 px-4 font-semibold text-right bg-[#FEF9EC]/70 whitespace-nowrap">
+                            Faculty
+                          </th>
                           <th className="py-3 px-4 font-semibold text-right bg-[#F5EBDD]/60 whitespace-nowrap">
-                            Total
+                            Students Total
                           </th>
                         </tr>
                       </thead>
@@ -1968,8 +2052,16 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                             {generatedReport.areaSummaries.map((s) => (
                               <td key={s.area.id} className="py-2.5 px-4 text-right font-stat">
                                 {(m.areaTotals[s.area.id] || 0).toLocaleString()}
+                                {(m.areaFacultyTotals[s.area.id] || 0) > 0 && (
+                                  <span className="ml-1 text-[10px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
+                                    +{m.areaFacultyTotals[s.area.id]}f
+                                  </span>
+                                )}
                               </td>
                             ))}
+                            <td className="py-2.5 px-4 text-right font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC]/40">
+                              {m.monthlyFacultyTotal.toLocaleString()}
+                            </td>
                             <td className="py-2.5 px-4 text-right font-stat font-bold text-[#A83232] bg-[#FAF5EE]/60">
                               {m.monthlyTotal.toLocaleString()}
                             </td>
@@ -1982,7 +2074,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
                 {reportTableTab === 'slots' && (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs min-w-[620px]">
+                    <table className="w-full text-left text-xs min-w-[680px]">
                       <thead className="bg-[#FAF5EE] border-b border-[#E6D7C3] text-[#332F2B]">
                         <tr>
                           <th className="py-3 px-4 font-semibold sticky left-0 bg-[#FAF5EE] z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">Time Slot</th>
@@ -1991,8 +2083,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                               {s.area.name}
                             </th>
                           ))}
+                          <th className="py-3 px-4 font-semibold text-right bg-[#FEF9EC]/70 whitespace-nowrap">
+                            Faculty
+                          </th>
                           <th className="py-3 px-4 font-semibold text-right bg-[#F5EBDD]/60 whitespace-nowrap">
-                            Total
+                            Students Total
                           </th>
                         </tr>
                       </thead>
@@ -2017,10 +2112,24 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                                 {sRow.isExcluded ? (
                                   <span className="text-[#A89F91]">—</span>
                                 ) : (
-                                  (sRow.areaTotals[s.area.id] || 0).toLocaleString()
+                                  <>
+                                    {(sRow.areaTotals[s.area.id] || 0).toLocaleString()}
+                                    {(sRow.areaFacultyTotals[s.area.id] || 0) > 0 && (
+                                      <span className="ml-1 text-[10px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
+                                        +{sRow.areaFacultyTotals[s.area.id]}f
+                                      </span>
+                                    )}
+                                  </>
                                 )}
                               </td>
                             ))}
+                            <td className="py-2.5 px-4 text-right font-stat font-bold text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC]/40">
+                              {sRow.isExcluded ? (
+                                <span className="text-[#A89F91] font-normal">—</span>
+                              ) : (
+                                sRow.totalFacultyAcrossAreas.toLocaleString()
+                              )}
+                            </td>
                             <td className="py-2.5 px-4 text-right font-stat font-bold text-[#A83232] bg-[#FAF5EE]/60">
                               {sRow.isExcluded ? (
                                 <span className="text-[#A89F91] font-normal">—</span>

@@ -59,10 +59,12 @@ export function exportStatisticalReportToExcel(
     [`Date Range: ${report.startDate} to ${report.endDate}`, '', `Prepared By: ${preparedBy}`],
     [],
     ['EXECUTIVE STATISTICAL HIGHLIGHTS'],
-    ['Overall Recorded Occupancy (All 6 Library Areas)', report.overallTotal],
-    ['Observed Faculty Headcount (Total)', report.totalFacultyCount || 0],
+    ['Overall Student Occupancy (All 6 Library Areas)', report.overallTotal],
+    ['Overall Faculty Occupancy (All 6 Library Areas)', report.totalFacultyCount],
+    ['Combined Total Occupancy (Students + Faculty)', report.combinedOverallTotal],
     ['Operating Days Covered', report.totalOperatingDays],
-    ['Average Daily Occupancy', report.dailyAverageOccupancy],
+    ['Average Daily Student Occupancy', report.dailyAverageOccupancy],
+    ['Average Daily Faculty Occupancy', report.dailyAverageFaculty],
     ['Peak Library Area', report.peakArea ? `${report.peakArea.areaName} (${report.peakArea.total.toLocaleString()} • ${report.peakArea.sharePercent}%)` : 'N/A'],
     ['Peak Operating Hour', report.peakHour ? `${report.peakHour.label} (${report.peakHour.total.toLocaleString()})` : 'N/A'],
     ['Peak Single Day', report.peakDay ? `${report.peakDay.formattedDate} (${report.peakDay.total.toLocaleString()})` : 'N/A'],
@@ -72,10 +74,12 @@ export function exportStatisticalReportToExcel(
       'Library Area',
       'Seating Capacity',
       'Recorded Slots',
-      'Daily Average',
+      'Daily Avg (Students)',
       'Avg / 30-Min Slot',
       'Peak Count',
-      'Total Occupancy',
+      'Student Total',
+      'Faculty Total',
+      'Combined Total',
       'Share (%)',
     ],
   ];
@@ -89,6 +93,8 @@ export function exportStatisticalReportToExcel(
       item.slotAverage,
       item.peakCount,
       item.totalOccupancy,
+      item.totalFacultyCount,
+      item.totalOccupancy + item.totalFacultyCount,
       `${item.sharePercent}%`,
     ]);
   }
@@ -101,6 +107,8 @@ export function exportStatisticalReportToExcel(
     '',
     '',
     report.overallTotal,
+    report.totalFacultyCount,
+    report.combinedOverallTotal,
     '100.0%',
   ]);
 
@@ -109,10 +117,12 @@ export function exportStatisticalReportToExcel(
     { wch: 30 },
     { wch: 16 },
     { wch: 15 },
-    { wch: 15 },
+    { wch: 18 },
     { wch: 17 },
     { wch: 14 },
-    { wch: 18 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 16 },
     { wch: 13 },
   ];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Executive Summary');
@@ -121,12 +131,13 @@ export function exportStatisticalReportToExcel(
   const hourlyRows: (string | number)[][] = [
     [`HOURLY OCCUPANCY SUMMARY (8:00 AM - 6:00 PM) – ${report.periodLabel.toUpperCase()}`],
     [],
-    ['Hour Bracket', ...areaHeaders, 'Hourly Total (All Areas)', 'Avg per 30-Min Entry'],
+    ['Hour Bracket', ...areaHeaders, 'Faculty Total', 'Students Total', 'Avg per 30-Min Entry'],
   ];
   for (const hRow of report.hourlyBreakdown) {
     hourlyRows.push([
       hRow.label,
       ...report.areaSummaries.map((s) => hRow.areaTotals[s.area.id] || 0),
+      hRow.totalFacultyCount,
       hRow.totalOccupancy,
       hRow.averagePerSlot,
     ]);
@@ -134,6 +145,7 @@ export function exportStatisticalReportToExcel(
   hourlyRows.push([
     'OVERALL TOTAL',
     ...report.areaSummaries.map((s) => s.totalOccupancy),
+    report.totalFacultyCount,
     report.overallTotal,
     '',
   ]);
@@ -141,7 +153,8 @@ export function exportStatisticalReportToExcel(
   wsHourly['!cols'] = [
     { wch: 22 },
     ...report.areaSummaries.map(() => ({ wch: 18 })),
-    { wch: 22 },
+    { wch: 16 },
+    { wch: 18 },
     { wch: 20 },
   ];
   XLSX.utils.book_append_sheet(wb, wsHourly, 'Hourly Summary');
@@ -150,13 +163,14 @@ export function exportStatisticalReportToExcel(
   const dailyRows: (string | number)[][] = [
     [`DAILY OCCUPANCY TOTALS BY LIBRARY AREA – ${report.periodLabel.toUpperCase()}`],
     [],
-    ['Date', 'Day', ...areaHeaders, 'Daily Total', 'Slots Recorded', 'Missing Slots'],
+    ['Date', 'Day', ...areaHeaders, 'Faculty Total', 'Students Total', 'Slots Recorded', 'Missing Slots'],
   ];
   for (const dRow of report.dailyBreakdown) {
     dailyRows.push([
       dRow.formattedDate,
       dRow.dayOfWeek,
       ...report.areaSummaries.map((s) => dRow.areaTotals[s.area.id] || 0),
+      dRow.dailyFacultyTotal,
       dRow.dailyTotal,
       dRow.slotsRecorded,
       dRow.missingSlots,
@@ -166,6 +180,7 @@ export function exportStatisticalReportToExcel(
     'PERIOD TOTAL',
     `${report.totalOperatingDays} Days`,
     ...report.areaSummaries.map((s) => s.totalOccupancy),
+    report.totalFacultyCount,
     report.overallTotal,
     report.totalSlotEntries,
     report.missingSlotsCount,
@@ -175,6 +190,7 @@ export function exportStatisticalReportToExcel(
     { wch: 16 },
     { wch: 10 },
     ...report.areaSummaries.map(() => ({ wch: 18 })),
+    { wch: 16 },
     { wch: 16 },
     { wch: 15 },
     { wch: 14 },
@@ -186,13 +202,14 @@ export function exportStatisticalReportToExcel(
     const monthlyRows: (string | number)[][] = [
       [`MONTHLY OCCUPANCY TOTALS – ${report.periodLabel.toUpperCase()}`],
       [],
-      ['Month', 'Operating Days', ...areaHeaders, 'Monthly Total', 'Daily Average'],
+      ['Month', 'Operating Days', ...areaHeaders, 'Faculty Total', 'Students Total', 'Daily Average'],
     ];
     for (const mRow of report.monthlyBreakdown) {
       monthlyRows.push([
         mRow.label,
         mRow.operatingDays,
         ...report.areaSummaries.map((s) => mRow.areaTotals[s.area.id] || 0),
+        mRow.monthlyFacultyTotal,
         mRow.monthlyTotal,
         mRow.dailyAverage,
       ]);
@@ -202,6 +219,7 @@ export function exportStatisticalReportToExcel(
       { wch: 20 },
       { wch: 15 },
       ...report.areaSummaries.map(() => ({ wch: 18 })),
+      { wch: 16 },
       { wch: 18 },
       { wch: 16 },
     ];
@@ -212,13 +230,14 @@ export function exportStatisticalReportToExcel(
   const slotRows: (string | number)[][] = [
     [`30-MINUTE RECORDING INTERVALS (8:00 AM - 6:00 PM) – ${report.periodLabel.toUpperCase()}`],
     [],
-    ['Time Interval', 'Shift Period', ...areaHeaders, 'Interval Total', 'Daily Interval Avg'],
+    ['Time Interval', 'Shift Period', ...areaHeaders, 'Faculty Total', 'Students Total', 'Daily Interval Avg'],
   ];
   for (const sRow of report.slotBreakdown) {
     slotRows.push([
       sRow.label,
       sRow.period,
       ...report.areaSummaries.map((s) => sRow.areaTotals[s.area.id] || 0),
+      sRow.totalFacultyAcrossAreas,
       sRow.totalAcrossAreas,
       sRow.averageAcrossDays,
     ]);
@@ -228,6 +247,7 @@ export function exportStatisticalReportToExcel(
     { wch: 22 },
     { wch: 16 },
     ...report.areaSummaries.map(() => ({ wch: 18 })),
+    { wch: 16 },
     { wch: 16 },
     { wch: 18 },
   ];
@@ -340,7 +360,8 @@ export function exportStatisticalReportToPDF(
   doc.roundedRect(40, 90, pageWidth - 80, 46, 6, 6, 'F');
 
   const kpis = [
-    { label: 'OVERALL OCCUPANCY', val: report.overallTotal.toLocaleString() },
+    { label: 'STUDENT OCCUPANCY', val: report.overallTotal.toLocaleString() },
+    { label: 'FACULTY OCCUPANCY', val: report.totalFacultyCount.toLocaleString() },
     { label: 'OPERATING DAYS', val: String(report.totalOperatingDays) },
     { label: 'DAILY AVERAGE', val: report.dailyAverageOccupancy.toLocaleString() },
     { label: 'TOP AREA', val: report.peakArea ? report.peakArea.areaName : 'N/A' },
@@ -373,7 +394,9 @@ export function exportStatisticalReportToPDF(
         'Recorded',
         'Daily Avg',
         'Peak Count',
-        'Total Occupancy',
+        'Students',
+        'Faculty',
+        'Combined',
         'Share (%)',
       ],
     ],
@@ -385,6 +408,8 @@ export function exportStatisticalReportToPDF(
         item.dailyAverage.toLocaleString(),
         `${item.peakCount} (${item.peakSlot})`,
         item.totalOccupancy.toLocaleString(),
+        item.totalFacultyCount.toLocaleString(),
+        (item.totalOccupancy + item.totalFacultyCount).toLocaleString(),
         `${item.sharePercent}%`,
       ]),
       [
@@ -394,6 +419,8 @@ export function exportStatisticalReportToPDF(
         report.dailyAverageOccupancy.toLocaleString(),
         report.peakHour ? `Peak Hr: ${report.peakHour.label}` : '—',
         report.overallTotal.toLocaleString(),
+        report.totalFacultyCount.toLocaleString(),
+        report.combinedOverallTotal.toLocaleString(),
         '100.0%',
       ],
     ],
@@ -433,10 +460,11 @@ export function exportStatisticalReportToPDF(
     autoTable(doc, {
       startY: afterChartsY + 8,
       margin: { left: 40, right: 40 },
-      head: [['Hour Bracket', ...report.areaSummaries.map((s) => s.area.name), 'Hourly Total', 'Avg / Entry']],
+      head: [['Hour Bracket', ...report.areaSummaries.map((s) => s.area.name), 'Faculty', 'Students Total', 'Avg / Entry']],
       body: report.hourlyBreakdown.map((h) => [
         h.label,
         ...report.areaSummaries.map((s) => (h.areaTotals[s.area.id] || 0).toLocaleString()),
+        h.totalFacultyCount.toLocaleString(),
         h.totalOccupancy.toLocaleString(),
         h.averagePerSlot.toLocaleString(),
       ]),
@@ -457,6 +485,7 @@ export function exportStatisticalReportToPDF(
     dRow.formattedDate,
     dRow.dayOfWeek,
     ...report.areaSummaries.map((s) => (dRow.areaTotals[s.area.id] || 0).toLocaleString()),
+    dRow.dailyFacultyTotal.toLocaleString(),
     dRow.dailyTotal.toLocaleString(),
     `${dRow.slotsRecorded}/${dRow.expectedSlots}`,
   ]);
@@ -464,6 +493,7 @@ export function exportStatisticalReportToPDF(
     'PERIOD TOTAL',
     `${report.totalOperatingDays} Days`,
     ...report.areaSummaries.map((s) => s.totalOccupancy.toLocaleString()),
+    report.totalFacultyCount.toLocaleString(),
     report.overallTotal.toLocaleString(),
     `${report.totalSlotEntries}/${report.expectedTotalSlots}`,
   ]);
@@ -471,7 +501,7 @@ export function exportStatisticalReportToPDF(
   autoTable(doc, {
     startY: 52,
     margin: { left: 40, right: 40 },
-    head: [['Date', 'Day', ...report.areaSummaries.map((s) => s.area.name), 'Daily Total', 'Slots']],
+    head: [['Date', 'Day', ...report.areaSummaries.map((s) => s.area.name), 'Faculty', 'Students Total', 'Slots']],
     body: dailyBody,
     theme: 'striped',
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8, fontStyle: 'bold' },
@@ -497,11 +527,12 @@ export function exportStatisticalReportToPDF(
     autoTable(doc, {
       startY: startY + 8,
       margin: { left: 40, right: 40 },
-      head: [['Month', 'Days', ...report.areaSummaries.map((s) => s.area.name), 'Monthly Total', 'Daily Avg']],
+      head: [['Month', 'Days', ...report.areaSummaries.map((s) => s.area.name), 'Faculty', 'Students Total', 'Daily Avg']],
       body: report.monthlyBreakdown.map((m) => [
         m.label,
         String(m.operatingDays),
         ...report.areaSummaries.map((s) => (m.areaTotals[s.area.id] || 0).toLocaleString()),
+        m.monthlyFacultyTotal.toLocaleString(),
         m.monthlyTotal.toLocaleString(),
         m.dailyAverage.toLocaleString(),
       ]),
@@ -583,7 +614,9 @@ export async function exportStatisticalReportToWord(
         makeCell('Capacity', true, true),
         makeCell('Recorded', true, true),
         makeCell('Daily Avg', true, true),
-        makeCell('Total Occupancy', true, true),
+        makeCell('Students', true, true),
+        makeCell('Faculty', true, true),
+        makeCell('Combined', true, true),
         makeCell('Share', true, true),
       ],
     }),
@@ -596,6 +629,8 @@ export async function exportStatisticalReportToWord(
             makeCell(item.recordedSlotsCount.toLocaleString(), false, true),
             makeCell(item.dailyAverage.toLocaleString(), false, true),
             makeCell(item.totalOccupancy.toLocaleString(), false, true),
+            makeCell(item.totalFacultyCount.toLocaleString(), false, true),
+            makeCell((item.totalOccupancy + item.totalFacultyCount).toLocaleString(), false, true),
             makeCell(`${item.sharePercent}%`, false, true),
           ],
         })
@@ -612,6 +647,8 @@ export async function exportStatisticalReportToWord(
         makeCell(report.totalSlotEntries.toLocaleString(), false, true, true),
         makeCell(report.dailyAverageOccupancy.toLocaleString(), false, true, true),
         makeCell(report.overallTotal.toLocaleString(), false, true, true),
+        makeCell(report.totalFacultyCount.toLocaleString(), false, true, true),
+        makeCell(report.combinedOverallTotal.toLocaleString(), false, true, true),
         makeCell('100.0%', false, true, true),
       ],
     }),
@@ -623,7 +660,8 @@ export async function exportStatisticalReportToWord(
       children: [
         makeCell('Hour Bracket', true),
         ...report.areaSummaries.map((s) => makeCell(s.area.code, true, true)),
-        makeCell('Hourly Total', true, true),
+        makeCell('Faculty', true, true),
+        makeCell('Students', true, true),
       ],
     }),
     ...report.hourlyBreakdown.map(
@@ -634,6 +672,7 @@ export async function exportStatisticalReportToWord(
             ...report.areaSummaries.map((s) =>
               makeCell((h.areaTotals[s.area.id] || 0).toLocaleString(), false, true)
             ),
+            makeCell(h.totalFacultyCount.toLocaleString(), false, true),
             makeCell(h.totalOccupancy.toLocaleString(), false, true),
           ],
         })
@@ -647,7 +686,8 @@ export async function exportStatisticalReportToWord(
         makeCell('Date', true),
         makeCell('Day', true),
         ...report.areaSummaries.map((s) => makeCell(s.area.code, true, true)),
-        makeCell('Daily Total', true, true),
+        makeCell('Faculty', true, true),
+        makeCell('Students', true, true),
       ],
     }),
     ...report.dailyBreakdown.map(
@@ -659,6 +699,7 @@ export async function exportStatisticalReportToWord(
             ...report.areaSummaries.map((s) =>
               makeCell((dRow.areaTotals[s.area.id] || 0).toLocaleString(), false, true)
             ),
+            makeCell(dRow.dailyFacultyTotal.toLocaleString(), false, true),
             makeCell(dRow.dailyTotal.toLocaleString(), false, true),
           ],
         })
@@ -670,6 +711,7 @@ export async function exportStatisticalReportToWord(
         ...report.areaSummaries.map((s) =>
           makeCell(s.totalOccupancy.toLocaleString(), false, true, true)
         ),
+        makeCell(report.totalFacultyCount.toLocaleString(), false, true, true),
         makeCell(report.overallTotal.toLocaleString(), false, true, true),
       ],
     }),
@@ -810,7 +852,8 @@ export async function exportStatisticalReportToWord(
           makeCell('Month', true),
           makeCell('Days', true, true),
           ...report.areaSummaries.map((s) => makeCell(s.area.code, true, true)),
-          makeCell('Monthly Total', true, true),
+          makeCell('Faculty', true, true),
+          makeCell('Students', true, true),
         ],
       }),
       ...report.monthlyBreakdown.map(
@@ -822,6 +865,7 @@ export async function exportStatisticalReportToWord(
               ...report.areaSummaries.map((s) =>
                 makeCell((m.areaTotals[s.area.id] || 0).toLocaleString(), false, true)
               ),
+              makeCell(m.monthlyFacultyTotal.toLocaleString(), false, true),
               makeCell(m.monthlyTotal.toLocaleString(), false, true),
             ],
           })

@@ -455,13 +455,19 @@ export function computeStatisticalReport(params: {
   const dailyMap = new Map<string, DailyStatisticalRow>();
   for (const date of operatingDates) {
     const areaTotals: Record<number, number> = {};
-    for (const area of sortedAreas) areaTotals[area.id] = 0;
+    const areaFacultyTotals: Record<number, number> = {};
+    for (const area of sortedAreas) {
+      areaTotals[area.id] = 0;
+      areaFacultyTotals[area.id] = 0;
+    }
     dailyMap.set(date, {
       date,
       formattedDate: formatShortDate(date),
       dayOfWeek: getDayOfWeekName(date),
       areaTotals,
+      areaFacultyTotals,
       dailyTotal: 0,
+      dailyFacultyTotal: 0,
       slotsRecorded: 0,
       expectedSlots: expectedByDate.get(date) || 0,
       missingSlots: expectedByDate.get(date) || 0,
@@ -475,7 +481,9 @@ export function computeStatisticalReport(params: {
       yearMonth: string;
       label: string;
       areaTotals: Record<number, number>;
+      areaFacultyTotals: Record<number, number>;
       monthlyTotal: number;
+      monthlyFacultyTotal: number;
       datesSet: Set<string>;
       slotsRecorded: number;
     }
@@ -487,6 +495,7 @@ export function computeStatisticalReport(params: {
     {
       totalOccupancy: number;
       totalFacultyCount: number;
+      peakFacultyCount: number;
       recordedSlotsCount: number;
       peakCount: number;
       peakDate: string;
@@ -498,6 +507,7 @@ export function computeStatisticalReport(params: {
     areaAccum.set(area.id, {
       totalOccupancy: 0,
       totalFacultyCount: 0,
+      peakFacultyCount: 0,
       recordedSlotsCount: 0,
       peakCount: 0,
       peakDate: '—',
@@ -511,22 +521,28 @@ export function computeStatisticalReport(params: {
     string,
     {
       areaTotals: Record<number, number>;
+      areaFacultyTotals: Record<number, number>;
       areaCounts: Record<number, number>;
       totalOccupancy: number;
+      totalFacultyCount: number;
       entriesCount: number;
     }
   >();
   for (const bracket of HOURLY_BRACKETS) {
     const areaTotals: Record<number, number> = {};
+    const areaFacultyTotals: Record<number, number> = {};
     const areaCounts: Record<number, number> = {};
     for (const area of sortedAreas) {
       areaTotals[area.id] = 0;
+      areaFacultyTotals[area.id] = 0;
       areaCounts[area.id] = 0;
     }
     hourAccum.set(bracket.hourKey, {
       areaTotals,
+      areaFacultyTotals,
       areaCounts,
       totalOccupancy: 0,
+      totalFacultyCount: 0,
       entriesCount: 0,
     });
   }
@@ -536,22 +552,28 @@ export function computeStatisticalReport(params: {
     string,
     {
       areaTotals: Record<number, number>;
+      areaFacultyTotals: Record<number, number>;
       areaCounts: Record<number, number>;
       totalAcrossAreas: number;
+      totalFacultyAcrossAreas: number;
       daysWithSlot: Set<string>;
     }
   >();
   for (const slotDef of activeSlots) {
     const areaTotals: Record<number, number> = {};
+    const areaFacultyTotals: Record<number, number> = {};
     const areaCounts: Record<number, number> = {};
     for (const area of sortedAreas) {
       areaTotals[area.id] = 0;
+      areaFacultyTotals[area.id] = 0;
       areaCounts[area.id] = 0;
     }
     slotAccum.set(slotDef.value, {
       areaTotals,
+      areaFacultyTotals,
       areaCounts,
       totalAcrossAreas: 0,
+      totalFacultyAcrossAreas: 0,
       daysWithSlot: new Set<string>(),
     });
   }
@@ -578,7 +600,9 @@ export function computeStatisticalReport(params: {
     const dRow = dailyMap.get(rec.record_date);
     if (dRow) {
       dRow.areaTotals[rec.area_id] = (dRow.areaTotals[rec.area_id] || 0) + count;
+      dRow.areaFacultyTotals[rec.area_id] = (dRow.areaFacultyTotals[rec.area_id] || 0) + facCount;
       dRow.dailyTotal += count;
+      dRow.dailyFacultyTotal += facCount;
       dRow.slotsRecorded += 1;
       dRow.missingSlots = Math.max(0, dRow.expectedSlots - dRow.slotsRecorded);
     }
@@ -588,19 +612,27 @@ export function computeStatisticalReport(params: {
     if (!monthlyMap.has(ym)) {
       const [yy, mm] = ym.split('-').map(Number);
       const areaTotals: Record<number, number> = {};
-      for (const area of sortedAreas) areaTotals[area.id] = 0;
+      const areaFacultyTotals: Record<number, number> = {};
+      for (const area of sortedAreas) {
+        areaTotals[area.id] = 0;
+        areaFacultyTotals[area.id] = 0;
+      }
       monthlyMap.set(ym, {
         yearMonth: ym,
         label: `${MONTH_NAMES[(mm || 1) - 1]} ${yy}`,
         areaTotals,
+        areaFacultyTotals,
         monthlyTotal: 0,
+        monthlyFacultyTotal: 0,
         datesSet: new Set<string>(),
         slotsRecorded: 0,
       });
     }
     const mAcc = monthlyMap.get(ym)!;
     mAcc.areaTotals[rec.area_id] = (mAcc.areaTotals[rec.area_id] || 0) + count;
+    mAcc.areaFacultyTotals[rec.area_id] = (mAcc.areaFacultyTotals[rec.area_id] || 0) + facCount;
     mAcc.monthlyTotal += count;
+    mAcc.monthlyFacultyTotal += facCount;
     mAcc.datesSet.add(rec.record_date);
     mAcc.slotsRecorded += 1;
 
@@ -609,6 +641,9 @@ export function computeStatisticalReport(params: {
     if (aAcc) {
       aAcc.totalOccupancy += count;
       aAcc.totalFacultyCount += facCount;
+      if (facCount > aAcc.peakFacultyCount) {
+        aAcc.peakFacultyCount = facCount;
+      }
       aAcc.recordedSlotsCount += 1;
       aAcc.datesActive.add(rec.record_date);
       if (count > aAcc.peakCount) {
@@ -623,8 +658,10 @@ export function computeStatisticalReport(params: {
     const hAcc = hourAccum.get(hourKey);
     if (hAcc) {
       hAcc.areaTotals[rec.area_id] = (hAcc.areaTotals[rec.area_id] || 0) + count;
+      hAcc.areaFacultyTotals[rec.area_id] = (hAcc.areaFacultyTotals[rec.area_id] || 0) + facCount;
       hAcc.areaCounts[rec.area_id] = (hAcc.areaCounts[rec.area_id] || 0) + 1;
       hAcc.totalOccupancy += count;
+      hAcc.totalFacultyCount += facCount;
       hAcc.entriesCount += 1;
     }
 
@@ -632,8 +669,10 @@ export function computeStatisticalReport(params: {
     const sAcc = slotAccum.get(rec.time_slot);
     if (sAcc) {
       sAcc.areaTotals[rec.area_id] = (sAcc.areaTotals[rec.area_id] || 0) + count;
+      sAcc.areaFacultyTotals[rec.area_id] = (sAcc.areaFacultyTotals[rec.area_id] || 0) + facCount;
       sAcc.areaCounts[rec.area_id] = (sAcc.areaCounts[rec.area_id] || 0) + 1;
       sAcc.totalAcrossAreas += count;
+      sAcc.totalFacultyAcrossAreas += facCount;
       sAcc.daysWithSlot.add(rec.record_date);
     }
   }
@@ -647,7 +686,9 @@ export function computeStatisticalReport(params: {
       yearMonth: m.yearMonth,
       label: m.label,
       areaTotals: m.areaTotals,
+      areaFacultyTotals: m.areaFacultyTotals,
       monthlyTotal: m.monthlyTotal,
+      monthlyFacultyTotal: m.monthlyFacultyTotal,
       operatingDays: m.datesSet.size,
       dailyAverage: m.datesSet.size > 0 ? Math.round(m.monthlyTotal / m.datesSet.size) : 0,
       slotsRecorded: m.slotsRecorded,
@@ -660,6 +701,7 @@ export function computeStatisticalReport(params: {
     const missingSlotsCount = Math.max(0, expectedSlotsCount - acc.recordedSlotsCount);
     const daysCount = acc.datesActive.size || totalOperatingDays || 1;
     const dailyAverage = acc.datesActive.size > 0 ? Math.round(acc.totalOccupancy / daysCount) : 0;
+    const facultyDailyAverage = acc.datesActive.size > 0 ? Math.round(acc.totalFacultyCount / daysCount) : 0;
     const slotAverage =
       acc.recordedSlotsCount > 0
         ? Number((acc.totalOccupancy / acc.recordedSlotsCount).toFixed(1))
@@ -682,6 +724,8 @@ export function computeStatisticalReport(params: {
       },
       totalOccupancy: acc.totalOccupancy,
       totalFacultyCount: acc.totalFacultyCount,
+      facultyDailyAverage,
+      peakFacultyCount: acc.peakFacultyCount,
       dailyAverage,
       slotAverage,
       peakCount: acc.peakCount,
@@ -709,8 +753,10 @@ export function computeStatisticalReport(params: {
       label: b.label,
       shortLabel: b.shortLabel,
       areaTotals: acc.areaTotals,
+      areaFacultyTotals: acc.areaFacultyTotals,
       areaAverages,
       totalOccupancy: acc.totalOccupancy,
+      totalFacultyCount: acc.totalFacultyCount,
       averagePerSlot: acc.entriesCount > 0 ? Math.round(acc.totalOccupancy / acc.entriesCount) : 0,
       entriesCount: acc.entriesCount,
     };
@@ -747,8 +793,10 @@ export function computeStatisticalReport(params: {
       label: slotDef.rangeLabel ? slotDef.rangeLabel.replace(/\s*–\s*/g, ' - ') : formatSlotRangeLabel(slotDef.value, activeSlots),
       period: slotDef.period,
       areaTotals: acc.areaTotals,
+      areaFacultyTotals: acc.areaFacultyTotals,
       areaAverages,
       totalAcrossAreas: acc.totalAcrossAreas,
+      totalFacultyAcrossAreas: acc.totalFacultyAcrossAreas,
       averageAcrossDays: acc.daysWithSlot.size > 0 ? Math.round(acc.totalAcrossAreas / dayCount) : 0,
       isExcluded: isSlotExcluded,
       exclusionReason: slotExclusionReason,
@@ -789,6 +837,9 @@ export function computeStatisticalReport(params: {
       : 100;
   const dailyAverageOccupancy =
     totalOperatingDays > 0 ? Math.round(overallTotal / totalOperatingDays) : 0;
+  const dailyAverageFaculty =
+    totalOperatingDays > 0 ? Math.round(totalFacultyCount / totalOperatingDays) : 0;
+  const combinedOverallTotal = overallTotal + totalFacultyCount;
 
   return {
     reportType,
@@ -803,6 +854,8 @@ export function computeStatisticalReport(params: {
     }),
     overallTotal,
     totalFacultyCount,
+    combinedOverallTotal,
+    dailyAverageFaculty,
     totalOperatingDays,
     totalSlotEntries: records.length,
     expectedTotalSlots,
