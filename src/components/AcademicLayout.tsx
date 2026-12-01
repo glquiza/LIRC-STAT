@@ -8,7 +8,6 @@ import {
   Clock,
   LogOut,
   Menu,
-  PanelLeft,
   Search,
   ShieldCheck,
   UserCheck,
@@ -438,22 +437,16 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
         {/* Clean Header */}
         <header className="bg-[#FFFFFF]/92 backdrop-blur-md border-b border-[#E6D7C3] sticky top-0 z-20 shadow-2xs">
           <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3.5 flex items-center justify-between gap-2 sm:gap-4">
-            {/* Left: Hamburger / Panel Toggle + Breadcrumbs & Page Title */}
+            {/* Left: Mobile Drawer Toggle + Breadcrumbs & Page Title */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => {
-                  if (window.innerWidth < 1024) {
-                    setSidebarOpen((v) => !v);
-                  } else {
-                    toggleSidebarCollapsed();
-                  }
-                }}
-                className="p-1.5 sm:p-2 rounded-xl border border-[#E6D7C3] text-[#332F2B] hover:bg-[#F5EBDD] cursor-pointer shrink-0 transition-colors"
-                aria-label="Toggle navigation menu"
-                title="Toggle sidebar (Ctrl+B)"
+                onClick={() => setSidebarOpen((v) => !v)}
+                className="lg:hidden p-1.5 sm:p-2 rounded-xl border border-[#E6D7C3] text-[#332F2B] hover:bg-[#F5EBDD] cursor-pointer shrink-0 transition-colors"
+                aria-label="Open navigation menu"
+                title="Open menu"
               >
-                <PanelLeft className="w-4 h-4" />
+                <Menu className="w-4 h-4" />
               </button>
 
               <div className="min-w-0 flex-1">
