@@ -239,7 +239,7 @@ function drawPdfHeader(
 
   if (headerBanner) {
     try {
-      const headerH = pageWidth * CJC_HEADER_ASPECT;
+      const headerH = Math.round(pageWidth * CJC_HEADER_ASPECT * 0.74);
       doc.addImage(headerBanner.dataUrl, 'JPEG', 0, 0, pageWidth, headerH);
       y = headerH + 14;
     } catch {
@@ -714,7 +714,7 @@ export async function exportAnnualSeatingToWord(
               data: headerBanner.bytes,
               transformation: {
                 width: 1122,
-                height: Math.round(1122 * CJC_HEADER_ASPECT),
+                height: Math.round(1122 * CJC_HEADER_ASPECT * 0.74),
               },
             }),
           ],

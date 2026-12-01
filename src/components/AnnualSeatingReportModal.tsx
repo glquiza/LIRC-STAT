@@ -403,7 +403,7 @@ export const AnnualSeatingReportModal: React.FC<AnnualSeatingReportModalProps> =
           <img
             src="/cjc-header.jpg"
             alt="Cor Jesu College, Inc. Official Header"
-            className="w-full h-auto block object-cover"
+            className="w-full h-14 sm:h-[72px] block object-fill"
           />
         </div>
 
@@ -707,7 +707,7 @@ export const AnnualSeatingReportModal: React.FC<AnnualSeatingReportModalProps> =
           <img
             src="/cjc-header.jpg"
             alt="Cor Jesu College, Inc. Official Header"
-            className="w-full h-auto block object-cover"
+            className="w-full h-14 sm:h-[72px] block object-fill"
           />
         </div>
 
