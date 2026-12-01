@@ -21,6 +21,14 @@ export type OfficialSeatingSectionKey =
   | 'discussion_rooms'
   | 'reference';
 
+export const OFFICIAL_SECTION_COLORS: Record<OfficialSeatingSectionKey, string> = {
+  filipiniana: '#A83232',
+  reading_areas: '#2E5A44',
+  learning_commons: '#332F2B',
+  discussion_rooms: '#C96C32',
+  reference: '#E7B84B',
+};
+
 export interface OfficialSeatingSectionStats {
   key: OfficialSeatingSectionKey;
   title: string;

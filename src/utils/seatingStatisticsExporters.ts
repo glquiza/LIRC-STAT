@@ -1,6 +1,5 @@
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   AlignmentType,
   BorderStyle,
@@ -18,6 +17,7 @@ import {
 import {
   formatLibraryHours,
   formatStatDecimal,
+  OFFICIAL_SECTION_COLORS,
   SeatingStatisticsReportData,
 } from './seatingStatisticsReport';
 
@@ -46,6 +46,216 @@ async function loadHeaderBannerAssets(): Promise<{ dataUrl: string; bytes: Uint8
   } catch {
     return null;
   }
+}
+
+interface RenderedPieChart {
+  dataUrl: string;
+  bytes: Uint8Array;
+  width: number;
+  height: number;
+}
+
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.split(',')[1] || '';
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+/**
+ * Renders the Consolidated Section Summary as a crisp high-DPI Pie Graph + Legend
+ * for embedding in PDF and Word exports.
+ */
+function renderSeatingSummaryPieChart(report: SeatingStatisticsReportData): RenderedPieChart | null {
+  if (typeof document === 'undefined') return null;
+
+  const width = 1040;
+  const height = 430;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Card background & border
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#D6C3A9';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, width - 2, height - 2);
+
+  // Subtle parchment header strip inside chart card
+  ctx.fillStyle = '#FAF5EE';
+  ctx.fillRect(2, 2, width - 4, 48);
+  ctx.strokeStyle = '#E6D7C3';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(2, 50);
+  ctx.lineTo(width - 2, 50);
+  ctx.stroke();
+
+  ctx.fillStyle = '#A83232';
+  ctx.font = 'bold 18px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('CONSOLIDATED SECTION SUMMARY — DISTRIBUTION BY LIBRARY SECTION', 24, 33);
+
+  ctx.fillStyle = '#5C544E';
+  ctx.font = '600 15px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`Total Users: ${report.grandTotalUsers.toLocaleString()}`, width - 24, 32);
+
+  // Pie chart geometry (left panel)
+  const cx = 215;
+  const cy = 240;
+  const radius = 148;
+  const total = report.grandTotalUsers;
+
+  if (total <= 0) {
+    // Empty pie state
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#F5EBDD';
+    ctx.fill();
+    ctx.strokeStyle = '#D6C3A9';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = '#6E665E';
+    ctx.font = 'bold 17px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('No Recorded Data', cx, cy + 6);
+  } else {
+    const nonZero = report.sections.filter((s) => s.totalUsers > 0);
+    let startAngle = -Math.PI / 2;
+
+    nonZero.forEach((sec) => {
+      const share = sec.totalUsers / total;
+      const sweep = share * Math.PI * 2;
+      const color = OFFICIAL_SECTION_COLORS[sec.key] || '#A83232';
+
+      ctx.beginPath();
+      if (nonZero.length === 1) {
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      } else {
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, startAngle, startAngle + sweep);
+        ctx.closePath();
+      }
+      ctx.fillStyle = color;
+      ctx.fill();
+
+      if (nonZero.length > 1) {
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+
+      // Draw percentage label on slice if >= 6%
+      if (share >= 0.06) {
+        const midAngle = nonZero.length === 1 ? -Math.PI / 2 : startAngle + sweep / 2;
+        const labelRadius = nonZero.length === 1 ? 0 : radius * 0.62;
+        const lx = cx + Math.cos(midAngle) * labelRadius;
+        const ly = cy + Math.sin(midAngle) * labelRadius;
+        const pctText = `${(share * 100).toFixed(1)}%`;
+
+        ctx.fillStyle = sec.key === 'reference' ? '#1E1B18' : '#FFFFFF';
+        ctx.font = 'bold 18px system-ui, -apple-system, Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pctText, lx, ly);
+      }
+
+      startAngle += sweep;
+    });
+  }
+
+  // Right-side detailed color-coded legend
+  const legendX = 415;
+  const legendW = width - legendX - 24;
+  let ly = 72;
+  const rowH = 56;
+  ctx.textBaseline = 'alphabetic';
+
+  report.sections.forEach((sec) => {
+    const color = OFFICIAL_SECTION_COLORS[sec.key] || '#A83232';
+    const sharePct = total > 0 ? (sec.totalUsers / total) * 100 : 0;
+    const label = sec.subtitle ? `${sec.proseName} (Circulation & Periodicals)` : sec.proseName;
+
+    // Row divider
+    ctx.fillStyle = '#FAF5EE';
+    ctx.fillRect(legendX, ly, legendW, rowH - 8);
+    ctx.strokeStyle = '#E6D7C3';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(legendX, ly, legendW, rowH - 8);
+
+    // Color swatch
+    ctx.fillStyle = color;
+    ctx.fillRect(legendX + 12, ly + 12, 16, 24);
+
+    // Section title
+    ctx.fillStyle = '#1E1B18';
+    ctx.font = 'bold 15px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, legendX + 38, ly + 21);
+
+    // Secondary metrics line
+    ctx.fillStyle = '#5C544E';
+    ctx.font = 'normal 13px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(
+      `Avg/Day: ${formatStatDecimal(sec.averageUsersPerDay)}   •   Avg/Hour: ${formatStatDecimal(
+        sec.averageUsersPerHour
+      )}   •   ${formatStatDecimal(sec.studentUsagePercentage)}% of students/day`,
+      legendX + 38,
+      ly + 40
+    );
+
+    // Right-aligned user count & pie share %
+    ctx.fillStyle = '#A83232';
+    ctx.font = 'bold 16px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      `${sec.totalUsers.toLocaleString()} (${sharePct.toFixed(1)}%)`,
+      legendX + legendW - 14,
+      ly + 23
+    );
+
+    ly += rowH;
+  });
+
+  // Overall Total footer bar under legend
+  const footerY = ly + 4;
+  ctx.fillStyle = '#F5EBDD';
+  ctx.fillRect(legendX, footerY, legendW, 44);
+  ctx.strokeStyle = '#D6C3A9';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(legendX, footerY, legendW, 44);
+
+  ctx.fillStyle = '#1E1B18';
+  ctx.font = 'bold 14.5px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('OVERALL TOTAL (ALL 5 SECTIONS)', legendX + 14, footerY + 27);
+
+  ctx.fillStyle = '#A83232';
+  ctx.font = 'bold 15px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    `${report.grandTotalUsers.toLocaleString()} users  •  ${formatStatDecimal(
+      report.grandAverageUsersPerDay
+    )}/day  •  ${formatStatDecimal(report.grandAverageUsersPerHour)}/hr`,
+    legendX + legendW - 14,
+    footerY + 27
+  );
+
+  const dataUrl = canvas.toDataURL('image/png');
+  return {
+    dataUrl,
+    bytes: dataUrlToBytes(dataUrl),
+    width,
+    height,
+  };
 }
 
 /**
@@ -263,75 +473,21 @@ export async function exportSeatingStatisticsToPDF(
 
   y += cardH + 16;
 
-  // Consolidated Summary Table
-  if (y + 120 > pageHeight - 95) {
-    doc.addPage();
-    y = 40;
+  // Consolidated Section Summary — Pie Graph
+  const pieChart = renderSeatingSummaryPieChart(report);
+  const pieH = pieChart ? contentWidth * (pieChart.height / pieChart.width) : 0;
+
+  if (pieChart) {
+    if (y + pieH + 10 > pageHeight - 95) {
+      doc.addPage();
+      y = 40;
+    }
+    doc.addImage(pieChart.dataUrl, 'PNG', margin, y, contentWidth, pieH);
+    y += pieH + 22;
   }
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(51, 47, 43);
-  doc.text('CONSOLIDATED SECTION SUMMARY', margin, y);
-
-  autoTable(doc, {
-    startY: y + 6,
-    margin: { left: margin, right: margin },
-    head: [
-      [
-        'Library Section',
-        'Total Users',
-        'Avg. Users / Day',
-        'Avg. Users / Hour',
-        '% of Students / Day',
-      ],
-    ],
-    body: [
-      ...report.sections.map((s) => [
-        s.subtitle ? `${s.proseName} (Circulation & Periodicals)` : s.proseName,
-        s.totalUsers.toLocaleString(),
-        formatStatDecimal(s.averageUsersPerDay),
-        formatStatDecimal(s.averageUsersPerHour),
-        `${formatStatDecimal(s.studentUsagePercentage)}%`,
-      ]),
-      [
-        'OVERALL TOTAL (ALL 5 SECTIONS)',
-        report.grandTotalUsers.toLocaleString(),
-        formatStatDecimal(report.grandAverageUsersPerDay),
-        formatStatDecimal(report.grandAverageUsersPerHour),
-        `${formatStatDecimal(report.grandStudentUsagePercentage)}%`,
-      ],
-    ],
-    theme: 'grid',
-    headStyles: {
-      fillColor: [168, 50, 50],
-      textColor: 255,
-      fontSize: 8.5,
-      fontStyle: 'bold',
-    },
-    bodyStyles: {
-      fontSize: 8.5,
-      textColor: [51, 47, 43],
-    },
-    columnStyles: {
-      1: { halign: 'right' },
-      2: { halign: 'right' },
-      3: { halign: 'right' },
-      4: { halign: 'right' },
-    },
-    didParseCell: (data) => {
-      if (data.section === 'body' && data.row.index === report.sections.length) {
-        data.cell.styles.fillColor = [245, 235, 221];
-        data.cell.styles.fontStyle = 'bold';
-        data.cell.styles.textColor = [51, 47, 43];
-      }
-    },
-  });
-
   // Prepared By & Noted By Signatories
-  const afterTableY =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 26;
-  const sigY = afterTableY > pageHeight - 90 ? (doc.addPage(), 52) : afterTableY;
+  const sigY = y > pageHeight - 90 ? (doc.addPage(), 52) : y;
 
   const leftSigX = margin + 10;
   const rightSigX = margin + contentWidth / 2 + 24;
@@ -622,73 +778,38 @@ export async function exportSeatingStatisticsToWord(
     );
   }
 
-  // Consolidated Summary Table
-  children.push(
-    new Paragraph({
-      spacing: { before: 120, after: 80 },
-      children: [
-        new TextRun({
-          text: 'CONSOLIDATED SECTION SUMMARY',
-          bold: true,
-          size: 19,
-          color: 'A83232',
-          font: 'Calibri',
-        }),
-      ],
-    }),
-    new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      rows: [
-        new TableRow({
-          tableHeader: true,
-          children: [
-            makeCell('Library Section', { header: true }),
-            makeCell('Total Users', { header: true, right: true }),
-            makeCell('Avg. Users / Day', { header: true, right: true }),
-            makeCell('Avg. Users / Hour', { header: true, right: true }),
-            makeCell('% of Students / Day', { header: true, right: true }),
-          ],
-        }),
-        ...report.sections.map(
-          (s) =>
-            new TableRow({
-              children: [
-                makeCell(s.subtitle ? `${s.proseName} (Circulation & Periodicals)` : s.proseName),
-                makeCell(s.totalUsers.toLocaleString(), { right: true }),
-                makeCell(formatStatDecimal(s.averageUsersPerDay), { right: true }),
-                makeCell(formatStatDecimal(s.averageUsersPerHour), { right: true }),
-                makeCell(`${formatStatDecimal(s.studentUsagePercentage)}%`, { right: true }),
-              ],
-            })
-        ),
-        new TableRow({
-          children: [
-            makeCell('OVERALL TOTAL (ALL 5 SECTIONS)', { bold: true, shaded: 'F5EBDD' }),
-            makeCell(report.grandTotalUsers.toLocaleString(), {
-              right: true,
-              bold: true,
-              shaded: 'F5EBDD',
-            }),
-            makeCell(formatStatDecimal(report.grandAverageUsersPerDay), {
-              right: true,
-              bold: true,
-              shaded: 'F5EBDD',
-            }),
-            makeCell(formatStatDecimal(report.grandAverageUsersPerHour), {
-              right: true,
-              bold: true,
-              shaded: 'F5EBDD',
-            }),
-            makeCell(`${formatStatDecimal(report.grandStudentUsagePercentage)}%`, {
-              right: true,
-              bold: true,
-              shaded: 'F5EBDD',
-            }),
-          ],
-        }),
-      ],
-    })
-  );
+  // Consolidated Section Summary — Pie Graph
+  const wordPieChart = renderSeatingSummaryPieChart(report);
+  if (wordPieChart) {
+    children.push(
+      new Paragraph({
+        spacing: { before: 120, after: 80 },
+        children: [
+          new TextRun({
+            text: 'CONSOLIDATED SECTION SUMMARY',
+            bold: true,
+            size: 19,
+            color: 'A83232',
+            font: 'Calibri',
+          }),
+        ],
+      }),
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 120 },
+        children: [
+          new ImageRun({
+            type: 'png',
+            data: wordPieChart.bytes,
+            transformation: {
+              width: 620,
+              height: Math.round(620 * (wordPieChart.height / wordPieChart.width)),
+            },
+          }),
+        ],
+      })
+    );
+  }
 
   // Prepared By / Noted By Signatory Block
   children.push(

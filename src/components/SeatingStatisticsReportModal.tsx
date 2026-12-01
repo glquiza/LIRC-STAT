@@ -34,6 +34,7 @@ import {
   computeSeatingStatisticsReport,
   formatLibraryHours,
   formatStatDecimal,
+  OFFICIAL_SECTION_COLORS,
 } from '../utils/seatingStatisticsReport';
 import {
   exportSeatingStatisticsToExcel,
@@ -688,62 +689,188 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                   })}
                 </div>
 
-                {/* D. Consolidated Summary Table */}
-                <div className="overflow-x-auto rounded-xl border border-[#E6D7C3]">
-                  <table className="w-full text-left text-xs min-w-[520px]">
-                    <thead className="bg-[#A83232] text-white">
-                      <tr>
-                        <th className="py-2.5 px-3.5 font-semibold">Library Section</th>
-                        <th className="py-2.5 px-3.5 font-semibold text-right">Total Users</th>
-                        <th className="py-2.5 px-3.5 font-semibold text-right">Avg / Day</th>
-                        <th className="py-2.5 px-3.5 font-semibold text-right">Avg / Hour</th>
-                        <th className="py-2.5 px-3.5 font-semibold text-right">% of Students / Day</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E6D7C3]/70">
-                      {reportData.sections.map((s) => (
-                        <tr key={s.key} className="hover:bg-[#FAF5EE]/60">
-                          <td className="py-2 px-3.5 font-semibold text-[#332F2B]">
-                            {s.proseName}
-                            {s.subtitle && (
-                              <span className="text-[10px] font-normal text-[#6E665E] ml-1.5">
-                                (Circulation &amp; Periodicals)
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2 px-3.5 text-right font-stat font-semibold">
-                            {s.totalUsers.toLocaleString()}
-                          </td>
-                          <td className="py-2 px-3.5 text-right font-stat">
-                            {formatStatDecimal(s.averageUsersPerDay)}
-                          </td>
-                          <td className="py-2 px-3.5 text-right font-stat">
-                            {formatStatDecimal(s.averageUsersPerHour)}
-                          </td>
-                          <td className="py-2 px-3.5 text-right font-stat font-bold text-[#455436]">
-                            {formatStatDecimal(s.studentUsagePercentage)}%
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-[#F5EBDD] font-bold text-[#1E1B18]">
-                        <td className="py-2.5 px-3.5">OVERALL TOTAL (ALL 5 SECTIONS)</td>
-                        <td className="py-2.5 px-3.5 text-right font-stat">
-                          {reportData.grandTotalUsers.toLocaleString()}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-right font-stat">
-                          {formatStatDecimal(reportData.grandAverageUsersPerDay)}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-right font-stat">
-                          {formatStatDecimal(reportData.grandAverageUsersPerHour)}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-right font-stat text-[#A83232]">
-                          {formatStatDecimal(reportData.grandStudentUsagePercentage)}%
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                {/* D. Consolidated Section Summary — Pie Graph */}
+                <div className="rounded-xl border border-[#D6C3A9] bg-white overflow-hidden shadow-2xs">
+                  <div className="px-4 py-2.5 bg-[#FAF5EE] border-b border-[#E6D7C3] flex flex-wrap items-center justify-between gap-2">
+                    <h5 className="text-xs sm:text-sm font-heading font-bold text-[#A83232] uppercase tracking-wide">
+                      Consolidated Section Summary — Distribution by Library Section
+                    </h5>
+                    <span className="text-xs font-stat font-semibold text-[#5C544E]">
+                      Total Users: {reportData.grandTotalUsers.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
+                    {/* SVG Pie Chart */}
+                    <div className="md:col-span-5 flex items-center justify-center">
+                      {(() => {
+                        const total = reportData.grandTotalUsers;
+                        const nonZero = reportData.sections.filter((s) => s.totalUsers > 0);
+                        const cx = 110;
+                        const cy = 110;
+                        const r = 96;
+
+                        if (total <= 0) {
+                          return (
+                            <svg viewBox="0 0 220 220" className="w-48 h-48 sm:w-52 sm:h-52">
+                              <circle
+                                cx={cx}
+                                cy={cy}
+                                r={r}
+                                fill="#F5EBDD"
+                                stroke="#D6C3A9"
+                                strokeWidth="2.5"
+                              />
+                              <text
+                                x={cx}
+                                y={cy + 4}
+                                textAnchor="middle"
+                                className="fill-[#6E665E] text-[12px] font-semibold"
+                              >
+                                No Recorded Data
+                              </text>
+                            </svg>
+                          );
+                        }
+
+                        let cumulativeAngle = -Math.PI / 2;
+
+                        return (
+                          <svg
+                            viewBox="0 0 220 220"
+                            className="w-48 h-48 sm:w-52 sm:h-52 drop-shadow-xs"
+                            role="img"
+                            aria-label="Consolidated Section Summary Pie Chart"
+                          >
+                            {nonZero.map((sec) => {
+                              const share = sec.totalUsers / total;
+                              const sweep = share * Math.PI * 2;
+                              const color = OFFICIAL_SECTION_COLORS[sec.key] || '#A83232';
+                              const startAngle = cumulativeAngle;
+                              const endAngle = startAngle + sweep;
+                              cumulativeAngle = endAngle;
+
+                              if (nonZero.length === 1) {
+                                return (
+                                  <g key={sec.key}>
+                                    <circle cx={cx} cy={cy} r={r} fill={color}>
+                                      <title>
+                                        {sec.proseName}: {sec.totalUsers.toLocaleString()} (100.0%)
+                                      </title>
+                                    </circle>
+                                    <text
+                                      x={cx}
+                                      y={cy + 5}
+                                      textAnchor="middle"
+                                      fill={sec.key === 'reference' ? '#1E1B18' : '#FFFFFF'}
+                                      fontSize="14"
+                                      fontWeight="700"
+                                    >
+                                      100.0%
+                                    </text>
+                                  </g>
+                                );
+                              }
+
+                              const x1 = cx + r * Math.cos(startAngle);
+                              const y1 = cy + r * Math.sin(startAngle);
+                              const x2 = cx + r * Math.cos(endAngle);
+                              const y2 = cy + r * Math.sin(endAngle);
+                              const largeArc = sweep > Math.PI ? 1 : 0;
+                              const d = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+
+                              const midAngle = startAngle + sweep / 2;
+                              const lx = cx + r * 0.62 * Math.cos(midAngle);
+                              const ly = cy + r * 0.62 * Math.sin(midAngle);
+
+                              return (
+                                <g key={sec.key}>
+                                  <path
+                                    d={d}
+                                    fill={color}
+                                    stroke="#FFFFFF"
+                                    strokeWidth="2.5"
+                                  >
+                                    <title>
+                                      {sec.proseName}: {sec.totalUsers.toLocaleString()} ({(share * 100).toFixed(1)}%)
+                                    </title>
+                                  </path>
+                                  {share >= 0.06 && (
+                                    <text
+                                      x={lx}
+                                      y={ly + 4}
+                                      textAnchor="middle"
+                                      fill={sec.key === 'reference' ? '#1E1B18' : '#FFFFFF'}
+                                      fontSize="11.5"
+                                      fontWeight="700"
+                                    >
+                                      {(share * 100).toFixed(1)}%
+                                    </text>
+                                  )}
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        );
+                      })()}
+                    </div>
+
+                    {/* Color-Coded Section Legend & Summary */}
+                    <div className="md:col-span-7 space-y-2">
+                      {reportData.sections.map((s) => {
+                        const color = OFFICIAL_SECTION_COLORS[s.key] || '#A83232';
+                        const sharePct =
+                          reportData.grandTotalUsers > 0
+                            ? (s.totalUsers / reportData.grandTotalUsers) * 100
+                            : 0;
+                        return (
+                          <div
+                            key={s.key}
+                            className="p-2.5 rounded-lg bg-[#FAF5EE]/80 border border-[#E6D7C3] flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <span
+                                className="w-3 h-3 rounded-xs shrink-0 mt-0.5"
+                                style={{ backgroundColor: color }}
+                              />
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[#1E1B18] truncate">
+                                  {s.proseName}
+                                  {s.subtitle && (
+                                    <span className="text-[10px] font-normal text-[#6E665E] ml-1">
+                                      (Circulation &amp; Periodicals)
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-[#5C544E] font-stat">
+                                  Avg/Day: {formatStatDecimal(s.averageUsersPerDay)} · Avg/Hr:{' '}
+                                  {formatStatDecimal(s.averageUsersPerHour)} ·{' '}
+                                  {formatStatDecimal(s.studentUsagePercentage)}% of students/day
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right font-stat shrink-0">
+                              <div className="font-bold text-[#A83232]">
+                                {s.totalUsers.toLocaleString()}
+                              </div>
+                              <div className="text-[10px] font-semibold text-[#5C544E]">
+                                {sharePct.toFixed(1)}%
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="px-3 py-2 rounded-lg bg-[#F5EBDD] border border-[#D6C3A9] flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#1E1B18]">
+                        <span>OVERALL TOTAL (ALL 5 SECTIONS)</span>
+                        <span className="font-stat text-[#A83232]">
+                          {reportData.grandTotalUsers.toLocaleString()} users ·{' '}
+                          {formatStatDecimal(reportData.grandAverageUsersPerDay)}/day ·{' '}
+                          {formatStatDecimal(reportData.grandAverageUsersPerHour)}/hr
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* E. Prepared By & Noted By Signatories */}
