@@ -218,13 +218,13 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
     try {
       if (format === 'PDF') {
         await exportSeatingStatisticsToPDF(reportData);
-        onNotify('success', `Exported ${reportData.monthLabel} LIRC Seating Statistics Report (PDF).`);
+        onNotify('success', `Exported ${reportData.monthLabel} LIRC Seating Statistics Report by Area (PDF).`);
       } else if (format === 'DOCX') {
         await exportSeatingStatisticsToWord(reportData);
-        onNotify('success', `Exported ${reportData.monthLabel} LIRC Seating Statistics Report (Word).`);
+        onNotify('success', `Exported ${reportData.monthLabel} LIRC Seating Statistics Report by Area (Word).`);
       } else {
         exportSeatingStatisticsToExcel(reportData);
-        onNotify('success', `Exported ${reportData.monthLabel} LIRC Seating Statistics Report (Excel).`);
+        onNotify('success', `Exported ${reportData.monthLabel} LIRC Seating Statistics Report by Area (Excel).`);
       }
       onExportLogged?.(
         format,
@@ -262,10 +262,10 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] truncate">
-                LIRC Seating Statistics Report
+                LIRC Seating Statistics Report by Area
               </h2>
               <p className="text-xs text-[#6E665E] dark:text-[#A6998C] truncate">
-                Official monthly seating statistics by section — automated calculations &amp; print-ready export
+                Official monthly seating statistics by area — automated calculations &amp; print-ready export
               </p>
             </div>
           </div>

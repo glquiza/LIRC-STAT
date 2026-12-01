@@ -1722,7 +1722,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="text-xs font-bold text-[#A83232]">
-                              LIRC Seating Statistics Report
+                              LIRC Seating Statistics Report by Area
                             </div>
                             <div className="text-[10px] text-[#6E665E]">
                               Official monthly PDF, Word &amp; Excel

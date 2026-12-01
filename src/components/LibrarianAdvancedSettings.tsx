@@ -873,7 +873,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                   <span>Official Report Header &amp; Signatory Defaults</span>
                 </h2>
                 <p className="text-xs text-[#6E665E] dark:text-[#A6998C] mt-0.5">
-                  Configure institutional title, academic term, and default signatories for the LIRC Seating Statistics Report. Student &amp; faculty populations, school days, and library hours are computed automatically from each month&apos;s records.
+                  Configure institutional title, academic term, and default signatories for the LIRC Seating Statistics Report by Area. Student &amp; faculty populations, school days, and library hours are computed automatically from each month&apos;s records.
                 </p>
               </div>
               <button
