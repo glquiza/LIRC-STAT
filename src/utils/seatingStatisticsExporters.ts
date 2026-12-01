@@ -72,8 +72,8 @@ function dataUrlToBytes(dataUrl: string): Uint8Array {
 function renderSeatingSummaryPieChart(report: SeatingStatisticsReportData): RenderedPieChart | null {
   if (typeof document === 'undefined') return null;
 
-  const width = 1040;
-  const height = 430;
+  const width = 1060;
+  const height = 470;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -108,9 +108,9 @@ function renderSeatingSummaryPieChart(report: SeatingStatisticsReportData): Rend
   ctx.fillText(`Total Users: ${report.grandTotalUsers.toLocaleString()}`, width - 24, 32);
 
   // Pie chart geometry (left panel)
-  const cx = 215;
-  const cy = 240;
-  const radius = 148;
+  const cx = 228;
+  const cy = 262;
+  const radius = 178;
   const total = report.grandTotalUsers;
 
   if (total <= 0) {
@@ -162,7 +162,7 @@ function renderSeatingSummaryPieChart(report: SeatingStatisticsReportData): Rend
         const pctText = `${(share * 100).toFixed(1)}%`;
 
         ctx.fillStyle = sec.key === 'reference' ? '#1E1B18' : '#FFFFFF';
-        ctx.font = 'bold 18px system-ui, -apple-system, Segoe UI, sans-serif';
+        ctx.font = 'bold 20px system-ui, -apple-system, Segoe UI, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(pctText, lx, ly);
@@ -173,10 +173,10 @@ function renderSeatingSummaryPieChart(report: SeatingStatisticsReportData): Rend
   }
 
   // Right-side detailed color-coded legend
-  const legendX = 415;
+  const legendX = 438;
   const legendW = width - legendX - 24;
-  let ly = 72;
-  const rowH = 56;
+  let ly = 80;
+  const rowH = 60;
   ctx.textBaseline = 'alphabetic';
 
   report.sections.forEach((sec) => {

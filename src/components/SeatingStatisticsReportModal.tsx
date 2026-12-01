@@ -708,11 +708,11 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                         const nonZero = reportData.sections.filter((s) => s.totalUsers > 0);
                         const cx = 110;
                         const cy = 110;
-                        const r = 96;
+                        const r = 102;
 
                         if (total <= 0) {
                           return (
-                            <svg viewBox="0 0 220 220" className="w-48 h-48 sm:w-52 sm:h-52">
+                            <svg viewBox="0 0 220 220" className="w-56 h-56 sm:w-64 sm:h-64">
                               <circle
                                 cx={cx}
                                 cy={cy}
@@ -738,7 +738,7 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                         return (
                           <svg
                             viewBox="0 0 220 220"
-                            className="w-48 h-48 sm:w-52 sm:h-52 drop-shadow-xs"
+                            className="w-56 h-56 sm:w-64 sm:h-64 drop-shadow-xs"
                             role="img"
                             aria-label="Consolidated Section Summary Pie Chart"
                           >
