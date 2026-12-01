@@ -27,7 +27,6 @@ import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
 import {
   calculateEffectiveRemainingSeconds,
-  COMMON_VIOLATIONS,
   createViolation,
   DEFAULT_TIMER_DURATION_SECONDS,
   exportViolationsToExcel,
@@ -932,18 +931,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   placeholder="Specify violation..."
                   className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
                 />
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {COMMON_VIOLATIONS.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setViolation(preset)}
-                      className="text-[11px] px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-[#251F1A] hover:bg-stone-200 dark:hover:bg-[#332B24] text-stone-700 dark:text-[#D6C7B7] border border-stone-200 dark:border-[#383028] cursor-pointer transition active:scale-95"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <div className="p-3 bg-stone-50 dark:bg-[#251F1A] rounded-xl border border-stone-200 dark:border-[#383028] text-xs text-stone-600 dark:text-[#A6998C]">
