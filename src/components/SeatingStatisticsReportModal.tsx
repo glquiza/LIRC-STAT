@@ -517,30 +517,33 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                 Loading recorded occupancy entries and computing statistics for {reportData.monthLabel}...
               </div>
             ) : (
-              <div className="p-5 sm:p-8 space-y-6">
-                {/* A. Official Institutional Header Banner */}
-                <div className="relative flex flex-col items-center text-center pb-5 border-b-2 border-[#A83232]/25">
+              <div>
+                {/* A. Full-Bleed Official Institutional Header Banner */}
+                <div className="w-full overflow-hidden">
                   <img
                     src="/cjc-header.jpg"
                     alt="Cor Jesu College, Inc. Official Header"
-                    className="w-full h-auto object-contain"
+                    className="w-full h-auto block object-cover"
                   />
+                </div>
 
-                  <div className="mt-4 space-y-0.5">
-                    <p className="text-xs sm:text-sm font-bold text-[#332F2B] tracking-wider uppercase">
-                      {reportData.departmentName}
-                    </p>
-                    <h4 className="text-sm sm:text-base font-heading font-bold text-[#1E1B18] tracking-wide uppercase">
-                      {reportData.reportTitle}
-                    </h4>
-                    <p className="text-xs text-[#5C544E] font-medium">
-                      {reportData.semester}, SY: {reportData.schoolYear}
-                    </p>
-                    <div className="inline-block mt-1 px-3 py-0.5 rounded-full bg-[#FAF5EE] border border-[#E6D7C3] text-xs font-bold text-[#A83232]">
-                      {reportData.monthLabel}
+                <div className="px-5 sm:px-8 pt-4 pb-6 sm:pb-8 space-y-6">
+                  <div className="flex flex-col items-center text-center pb-5 border-b-2 border-[#A83232]/25">
+                    <div className="space-y-0.5">
+                      <p className="text-xs sm:text-sm font-bold text-[#332F2B] tracking-wider uppercase">
+                        {reportData.departmentName}
+                      </p>
+                      <h4 className="text-sm sm:text-base font-heading font-bold text-[#1E1B18] tracking-wide uppercase">
+                        {reportData.reportTitle}
+                      </h4>
+                      <p className="text-xs text-[#5C544E] font-medium">
+                        {reportData.semester}, SY: {reportData.schoolYear}
+                      </p>
+                      <div className="inline-block mt-1 px-3 py-0.5 rounded-full bg-[#FAF5EE] border border-[#E6D7C3] text-xs font-bold text-[#A83232]">
+                        {reportData.monthLabel}
+                      </div>
                     </div>
                   </div>
-                </div>
 
                 {/* B. General Population & Schedule Info */}
                 <div className="rounded-xl bg-[#FAF5EE] border border-[#E6D7C3] p-4">
@@ -764,6 +767,7 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                       {reportData.notedByPosition}
                     </div>
                   </div>
+                </div>
                 </div>
               </div>
             )}

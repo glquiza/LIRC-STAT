@@ -62,16 +62,18 @@ export async function exportSeatingStatisticsToPDF(
   const contentWidth = pageWidth - margin * 2;
   const headerBanner = await loadHeaderBannerAssets();
 
-  // Official Institutional Header Banner
-  let y = 24;
+  // Official Institutional Header Banner — full-bleed across the upper edges
+  let y = 0;
   if (headerBanner) {
     try {
-      const headerH = contentWidth * CJC_HEADER_ASPECT;
-      doc.addImage(headerBanner.dataUrl, 'JPEG', margin, y, contentWidth, headerH);
-      y += headerH + 14;
+      const headerH = pageWidth * CJC_HEADER_ASPECT;
+      doc.addImage(headerBanner.dataUrl, 'JPEG', 0, 0, pageWidth, headerH);
+      y = headerH + 14;
     } catch {
-      y += 10;
+      y = 24;
     }
+  } else {
+    y = 24;
   }
 
   doc.setFont('helvetica', 'bold');
@@ -438,14 +440,15 @@ export async function exportSeatingStatisticsToWord(
     children.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 160 },
+        indent: { left: -720, right: -720 },
+        spacing: { before: 0, after: 160 },
         children: [
           new ImageRun({
             type: 'jpg',
             data: headerBanner.bytes,
             transformation: {
-              width: 620,
-              height: Math.round(620 * CJC_HEADER_ASPECT),
+              width: 794,
+              height: Math.round(794 * CJC_HEADER_ASPECT),
             },
           }),
         ],
@@ -785,7 +788,7 @@ export async function exportSeatingStatisticsToWord(
     sections: [
       {
         properties: {
-          page: { margin: { top: 720, right: 720, bottom: 720, left: 720 } },
+          page: { margin: { top: 0, right: 720, bottom: 720, left: 720 } },
         },
         children,
       },
