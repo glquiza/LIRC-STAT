@@ -28,9 +28,11 @@ function sanitizeFileSlug(label: string): string {
     .slice(0, 48);
 }
 
-async function loadLogoAssets(): Promise<{ dataUrl: string; bytes: Uint8Array } | null> {
+const CJC_HEADER_ASPECT = 98 / 1024;
+
+async function loadHeaderBannerAssets(): Promise<{ dataUrl: string; bytes: Uint8Array } | null> {
   try {
-    const res = await fetch('/logo.png');
+    const res = await fetch('/cjc-header.jpg');
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     const bytes = new Uint8Array(buf);
@@ -39,7 +41,7 @@ async function loadLogoAssets(): Promise<{ dataUrl: string; bytes: Uint8Array } 
     for (let i = 0; i < bytes.length; i += chunkSize) {
       binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
     }
-    const dataUrl = `data:image/png;base64,${btoa(binary)}`;
+    const dataUrl = `data:image/jpeg;base64,${btoa(binary)}`;
     return { dataUrl, bytes };
   } catch {
     return null;
@@ -58,37 +60,24 @@ export async function exportSeatingStatisticsToPDF(
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 40;
   const contentWidth = pageWidth - margin * 2;
-  const logo = await loadLogoAssets();
+  const headerBanner = await loadHeaderBannerAssets();
 
-  // Top decorative institutional accent bar
-  doc.setFillColor(168, 50, 50); // Burgundy #A83232
-  doc.rect(0, 0, pageWidth, 8, 'F');
-  doc.setFillColor(231, 184, 75); // Academic Gold #E7B84B
-  doc.rect(0, 8, pageWidth, 2.5, 'F');
-
-  // Institutional Header
-  let y = 26;
-  if (logo) {
+  // Official Institutional Header Banner
+  let y = 24;
+  if (headerBanner) {
     try {
-      doc.addImage(logo.dataUrl, 'PNG', margin, y + 2, 54, 36);
+      const headerH = contentWidth * CJC_HEADER_ASPECT;
+      doc.addImage(headerBanner.dataUrl, 'JPEG', margin, y, contentWidth, headerH);
+      y += headerH + 14;
     } catch {
-      // ignore logo error
+      y += 10;
     }
   }
 
-  doc.setTextColor(168, 50, 50);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13.5);
-  doc.text(report.institutionName.toUpperCase(), pageWidth / 2, y + 12, { align: 'center' });
-
-  doc.setTextColor(51, 47, 43);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.text(report.departmentName.toUpperCase(), pageWidth / 2, y + 26, { align: 'center' });
-
-  doc.setFontSize(11.5);
+  doc.setFontSize(12);
   doc.setTextColor(30, 27, 24);
-  doc.text(report.reportTitle, pageWidth / 2, y + 43, { align: 'center' });
+  doc.text(report.reportTitle, pageWidth / 2, y + 8, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -96,11 +85,11 @@ export async function exportSeatingStatisticsToPDF(
   doc.text(
     `${report.semester}, SY: ${report.schoolYear}   |   Reporting Period: ${report.monthLabel}`,
     pageWidth / 2,
-    y + 57,
+    y + 22,
     { align: 'center' }
   );
 
-  y += 68;
+  y += 32;
   doc.setDrawColor(214, 195, 169);
   doc.setLineWidth(1);
   doc.line(margin, y, pageWidth - margin, y);
@@ -387,7 +376,7 @@ export async function exportSeatingStatisticsToPDF(
 export async function exportSeatingStatisticsToWord(
   report: SeatingStatisticsReportData
 ): Promise<void> {
-  const logo = await loadLogoAssets();
+  const headerBanner = await loadHeaderBannerAssets();
   const hoursLabel = formatLibraryHours(report.averageLibraryHoursPerDay);
 
   const thinBorder = {
@@ -440,16 +429,19 @@ export async function exportSeatingStatisticsToWord(
 
   const children: (Paragraph | Table)[] = [];
 
-  if (logo) {
+  if (headerBanner) {
     children.push(
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { after: 80 },
+        spacing: { after: 160 },
         children: [
           new ImageRun({
-            type: 'png',
-            data: logo.bytes,
-            transformation: { width: 72, height: 48 },
+            type: 'jpg',
+            data: headerBanner.bytes,
+            transformation: {
+              width: 620,
+              height: Math.round(620 * CJC_HEADER_ASPECT),
+            },
           }),
         ],
       })
@@ -457,32 +449,6 @@ export async function exportSeatingStatisticsToWord(
   }
 
   children.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 30 },
-      children: [
-        new TextRun({
-          text: report.institutionName.toUpperCase(),
-          bold: true,
-          size: 28,
-          color: 'A83232',
-          font: 'Calibri',
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { after: 30 },
-      children: [
-        new TextRun({
-          text: report.departmentName.toUpperCase(),
-          bold: true,
-          size: 21,
-          color: '332F2B',
-          font: 'Calibri',
-        }),
-      ],
-    }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 30 },

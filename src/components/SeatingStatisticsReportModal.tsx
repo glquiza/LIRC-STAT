@@ -518,25 +518,15 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
               </div>
             ) : (
               <div className="p-5 sm:p-8 space-y-6">
-                {/* A. Institutional Header */}
+                {/* A. Official Institutional Header Banner */}
                 <div className="relative flex flex-col items-center text-center pb-5 border-b-2 border-[#A83232]/25">
-                  <div className="flex items-center justify-center gap-3 sm:gap-4">
-                    <img
-                      src="/logo.png"
-                      alt="Institution Logo"
-                      className="w-12 h-9 sm:w-16 sm:h-11 object-contain shrink-0"
-                    />
-                    <div className="text-center">
-                      <h3 className="text-base sm:text-xl font-heading font-extrabold tracking-wide text-[#A83232] uppercase">
-                        {reportData.institutionName}
-                      </h3>
-                      <p className="text-xs sm:text-sm font-semibold text-[#332F2B] uppercase tracking-wider">
-                        {reportData.departmentName}
-                      </p>
-                    </div>
-                  </div>
+                  <img
+                    src="/cjc-header.jpg"
+                    alt="Cor Jesu College, Inc. Official Header"
+                    className="w-full h-auto object-contain"
+                  />
 
-                  <div className="mt-3 space-y-0.5">
+                  <div className="mt-4 space-y-0.5">
                     <h4 className="text-sm sm:text-base font-heading font-bold text-[#1E1B18] tracking-wide uppercase">
                       {reportData.reportTitle}
                     </h4>
