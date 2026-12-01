@@ -359,16 +359,6 @@ export async function exportSeatingStatisticsToPDF(
   doc.text(report.preparedByPosition, leftSigX, sigY + 44);
   doc.text(report.notedByPosition, rightSigX, sigY + 44);
 
-  // Subtle footer timestamp
-  doc.setFontSize(7.5);
-  doc.setTextColor(140, 130, 122);
-  doc.text(
-    `Generated via LIRC STAT on ${report.generatedAt}  |  Baggage excluded; Calendar & Advanced Settings exclusions applied.`,
-    pageWidth / 2,
-    pageHeight - 20,
-    { align: 'center' }
-  );
-
   doc.save(`LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}.pdf`);
 }
 
