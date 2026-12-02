@@ -9,6 +9,7 @@ import {
   Download,
   Edit3,
   KeyRound,
+  Lock,
   Plus,
   RefreshCw,
   Search,
@@ -278,6 +279,19 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
       allDutySchedules: schedules,
     };
   }, [rawProfiles]);
+
+  const librarianAccountsCount = useMemo(
+    () => activeStaffAccounts.filter((s) => s.profile.role === 'librarian').length,
+    [activeStaffAccounts]
+  );
+
+  const activeLibrarianAccountsCount = useMemo(
+    () =>
+      activeStaffAccounts.filter(
+        (s) => s.profile.role === 'librarian' && s.profile.is_active
+      ).length,
+    [activeStaffAccounts]
+  );
 
   useEffect(() => {
     if (
@@ -840,13 +854,37 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
   const handleUpdateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingStaff) return;
-    if (currentUserId && editingStaff.id === currentUserId && editingStaff.role !== 'librarian') {
+
+    const rawRow = rawProfiles.find((r) => r.id === editingStaff.id);
+    const wasLibrarian = (rawRow?.role ?? editingStaff.role) === 'librarian';
+    const isLastLibrarian =
+      wasLibrarian &&
+      (librarianAccountsCount <= 1 ||
+        (Boolean(rawRow?.is_active) && activeLibrarianAccountsCount <= 1));
+    const isSelf = Boolean(currentUserId && editingStaff.id === currentUserId);
+
+    if (isLastLibrarian && editingStaff.role !== 'librarian') {
+      onNotify(
+        'error',
+        'Cannot switch role to Student Assistant because there is only one Librarian account left.'
+      );
+      return;
+    }
+
+    if (isSelf && editingStaff.role !== 'librarian') {
       onNotify('error', 'You cannot demote your own Librarian account.');
       return;
     }
-    setUpdatingStaff(true);
 
-    const rawRow = rawProfiles.find((r) => r.id === editingStaff.id);
+    if ((isLastLibrarian || isSelf) && !editingStaff.is_active) {
+      onNotify(
+        'error',
+        'Cannot deactivate your own account or the only Librarian account left.'
+      );
+      return;
+    }
+
+    setUpdatingStaff(true);
     const parsedOrig = rawRow ? parseStaffAccount(rawRow) : null;
     const finalStaffCode =
       parsedOrig && parsedOrig.isRegistrationRequest
@@ -886,6 +924,15 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
     if (!deletingStaff) return;
     if (currentUserId && deletingStaff.id === currentUserId) {
       onNotify('error', 'You cannot remove your own currently active Librarian account.');
+      return;
+    }
+
+    const delIsLastLibrarian =
+      deletingStaff.role === 'librarian' &&
+      (librarianAccountsCount <= 1 ||
+        (deletingStaff.is_active && activeLibrarianAccountsCount <= 1));
+    if (delIsLastLibrarian) {
+      onNotify('error', 'Cannot remove the only Librarian account left.');
       return;
     }
 
@@ -1352,6 +1399,10 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
                 {filteredStaff.map((item) => {
                   const st = item.profile;
                   const isSelf = Boolean(currentUserId && st.id === currentUserId);
+                  const isOnlyLibrarian =
+                    st.role === 'librarian' &&
+                    (librarianAccountsCount <= 1 ||
+                      (st.is_active && activeLibrarianAccountsCount <= 1));
                   return (
                     <tr key={st.id} className="hover:bg-[#FAF5EE]/70 transition-colors">
                       <td className="py-3 px-4 font-semibold text-[#332F2B]">
@@ -1422,11 +1473,13 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
                           </button>
                           <button
                             type="button"
-                            disabled={isSelf}
+                            disabled={isSelf || isOnlyLibrarian}
                             onClick={() => setDeletingStaff(st)}
                             title={
                               isSelf
                                 ? 'You cannot remove your own active Librarian account'
+                                : isOnlyLibrarian
+                                ? 'Cannot remove the only Librarian account left'
                                 : `Remove ${st.full_name}`
                             }
                             className="px-3 py-1.5 rounded-lg border border-[#E8BDBD] bg-[#FDF3F3] hover:bg-[#A83232] text-[#A83232] hover:text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-40 disabled:cursor-not-allowed"
@@ -2090,171 +2143,224 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
       )}
 
       {/* Edit User Modal */}
-      {editingStaff && createPortal(
-        <div className="fixed inset-0 z-[9999] bg-[#332F2B]/65 dark:bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 animate-literary-fade">
-          <div className="literary-card shadow-2xl max-w-md w-full p-4 sm:p-6 relative overflow-hidden max-h-[92vh] overflow-y-auto">
-            <div className="h-1 w-full bg-[#E7B84B] absolute top-0 left-0" />
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base sm:text-lg font-heading font-bold text-[#332F2B]">
-                Edit User Account &amp; Role
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingStaff(null);
-                  setEditPassword('');
-                }}
-                className="p-1.5 rounded-lg hover:bg-[#F5EBDD] text-[#6E665E] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleUpdateStaff} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-[#332F2B] mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  value={editingStaff.full_name}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, full_name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6C3A9] text-sm text-[#332F2B]"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#332F2B] mb-1">
-                    Username
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editingStaff.username}
-                    onChange={(e) =>
-                      setEditingStaff({ ...editingStaff, username: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6C3A9] text-sm text-[#332F2B]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#332F2B] mb-1">
-                    Assigned Role
-                    {Boolean(currentUserId && editingStaff.id === currentUserId) && (
-                      <span className="ml-1.5 text-[10px] text-[#A83232] font-normal">
-                        (Cannot demote own account)
-                      </span>
-                    )}
-                  </label>
-                  <select
-                    value={editingStaff.role}
-                    disabled={Boolean(currentUserId && editingStaff.id === currentUserId)}
-                    onChange={(e) =>
-                      setEditingStaff({
-                        ...editingStaff,
-                        role: e.target.value as StaffRole,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6C3A9] text-sm text-[#332F2B] disabled:bg-[#FAF5EE] disabled:opacity-75 disabled:cursor-not-allowed"
-                  >
-                    <option value="student_assistant">Student Assistant</option>
-                    <option value="librarian">Librarian</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#332F2B] mb-1">Staff ID</label>
-                <input
-                  type="text"
-                  required
-                  value={editingStaff.staff_code}
-                  onChange={(e) =>
-                    setEditingStaff({ ...editingStaff, staff_code: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6C3A9] text-sm font-stat text-[#332F2B]"
-                />
-              </div>
+      {editingStaff &&
+        createPortal(
+          (() => {
+            const rawEditRow = rawProfiles.find((r) => r.id === editingStaff.id);
+            const wasLibrarian = (rawEditRow?.role ?? editingStaff.role) === 'librarian';
+            const isSelfEdit = Boolean(currentUserId && editingStaff.id === currentUserId);
+            const isLastLibrarian =
+              wasLibrarian &&
+              (librarianAccountsCount <= 1 ||
+                (Boolean(rawEditRow?.is_active) && activeLibrarianAccountsCount <= 1));
+            const isRoleSwitchLocked = isSelfEdit || isLastLibrarian;
 
-              {editingStaff.role === 'student_assistant' && (
-                <div className="p-3 rounded-xl bg-[#FAF5EE] border border-[#E6D7C3] flex items-center justify-between gap-2">
-                  <div className="text-xs text-[#6E665E]">
-                    Manage multi-area daily rotations in the dedicated Duty Schedule modal.
+            return (
+              <div className="fixed inset-0 z-[9999] bg-[#332F2B]/65 dark:bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 animate-literary-fade">
+                <div className="literary-card shadow-2xl max-w-md w-full p-5 sm:p-6 relative overflow-hidden max-h-[92vh] overflow-y-auto bg-white dark:bg-[#1C1814] border border-[#E6D7C3] dark:border-[#383028]">
+                  <div className="h-1 w-full bg-[#E7B84B] absolute top-0 left-0" />
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                      Edit User Account &amp; Role
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingStaff(null);
+                        setEditPassword('');
+                      }}
+                      className="p-1.5 rounded-lg hover:bg-[#F5EBDD] dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer transition"
+                      aria-label="Close modal"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const targetId = editingStaff.id;
-                      setEditingStaff(null);
-                      setEditPassword('');
-                      openDutyScheduleModal(targetId);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-[#D6C3A9] hover:bg-[#F5EBDD] text-[#A83232] text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition"
-                  >
-                    <CalendarClock className="w-3.5 h-3.5" />
-                    Duty Schedules
-                  </button>
-                </div>
-              )}
 
-              <div>
-                <label className="block text-xs font-semibold text-[#332F2B] mb-1">
-                  New Password (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={editPassword}
-                  onChange={(e) => setEditPassword(e.target.value)}
-                  placeholder="Leave blank to keep current password"
-                  className="w-full px-3 py-2 rounded-xl bg-white border border-[#D6C3A9] text-sm text-[#332F2B]"
-                />
-              </div>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#332F2B] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={editingStaff.is_active}
-                  onChange={(e) =>
-                    setEditingStaff({ ...editingStaff, is_active: e.target.checked })
-                  }
-                  className="accent-[#A83232]"
-                />
-                Account Active
-              </label>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E6D7C3]">
-                {!currentUserId || editingStaff.id !== currentUserId ? (
-                  <button
-                    type="button"
-                    onClick={() => setDeletingStaff(editingStaff)}
-                    className="w-full sm:w-auto px-3 py-2 rounded-xl border border-[#E8BDBD] bg-[#FDF3F3] hover:bg-[#A83232] text-[#A83232] hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Remove Account
-                  </button>
-                ) : (
-                  <span />
-                )}
-                <div className="flex items-center justify-end gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingStaff(null);
-                      setEditPassword('');
-                    }}
-                    className="flex-1 sm:flex-initial px-4 py-2 rounded-xl border border-[#D6C3A9] bg-white hover:bg-[#FAF5EE] text-xs font-semibold text-[#332F2B] cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={updatingStaff}
-                    className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                  >
-                    {updatingStaff ? 'Saving...' : 'Save Changes'}
-                  </button>
+                  <form onSubmit={handleUpdateStaff} className="space-y-3.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#E6D7C3] mb-1">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editingStaff.full_name}
+                        onChange={(e) =>
+                          setEditingStaff({ ...editingStaff, full_name: e.target.value })
+                        }
+                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#241E18] border border-[#D6C3A9] dark:border-[#383028] text-sm text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#E6D7C3] mb-1">
+                            Username
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={editingStaff.username}
+                            onChange={(e) =>
+                              setEditingStaff({ ...editingStaff, username: e.target.value })
+                            }
+                            className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#241E18] border border-[#D6C3A9] dark:border-[#383028] text-sm text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#E6D7C3] mb-1">
+                            Assigned Role
+                          </label>
+                          <select
+                            value={editingStaff.role}
+                            disabled={isRoleSwitchLocked}
+                            onChange={(e) => {
+                              const nextRole = e.target.value as StaffRole;
+                              if (isLastLibrarian && nextRole !== 'librarian') return;
+                              setEditingStaff({
+                                ...editingStaff,
+                                role: nextRole,
+                              });
+                            }}
+                            className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#241E18] border border-[#D6C3A9] dark:border-[#383028] text-sm text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] disabled:bg-[#FAF5EE] dark:disabled:bg-[#25201A] disabled:text-[#6E665E] disabled:opacity-80 disabled:cursor-not-allowed"
+                          >
+                            <option value="student_assistant" disabled={isRoleSwitchLocked}>
+                              Student Assistant
+                            </option>
+                            <option value="librarian">Librarian</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {isRoleSwitchLocked && (
+                        <div className="px-3 py-2 rounded-xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] dark:border-[#6E3030] text-[11px] font-medium text-[#A83232] dark:text-[#F5A3A3] flex items-center gap-2">
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {isLastLibrarian
+                              ? 'Only one Librarian account left — cannot switch role to Student Assistant.'
+                              : 'You cannot switch or demote your own Librarian account.'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#E6D7C3] mb-1">
+                        Staff ID
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editingStaff.staff_code}
+                        onChange={(e) =>
+                          setEditingStaff({ ...editingStaff, staff_code: e.target.value })
+                        }
+                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#241E18] border border-[#D6C3A9] dark:border-[#383028] text-sm font-stat text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                      />
+                    </div>
+
+                    {editingStaff.role === 'student_assistant' && (
+                      <div className="p-3 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2">
+                        <div className="text-xs text-[#6E665E] dark:text-[#A6998C]">
+                          Manage multi-area daily rotations in the dedicated Duty Schedule modal.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetId = editingStaff.id;
+                            setEditingStaff(null);
+                            setEditPassword('');
+                            openDutyScheduleModal(targetId);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#1E1914] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#F5EBDD] text-[#A83232] text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          Duty Schedules
+                        </button>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#332F2B] dark:text-[#E6D7C3] mb-1">
+                        New Password (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={editPassword}
+                        onChange={(e) => setEditPassword(e.target.value)}
+                        placeholder="Leave blank to keep current password"
+                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#241E18] border border-[#D6C3A9] dark:border-[#383028] text-sm text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                      />
+                    </div>
+
+                    <div className="pt-0.5">
+                      <label
+                        className={`inline-flex items-center gap-2 text-xs font-semibold text-[#332F2B] dark:text-[#E6D7C3] ${
+                          isRoleSwitchLocked && editingStaff.is_active
+                            ? 'cursor-not-allowed opacity-80'
+                            : 'cursor-pointer'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={editingStaff.is_active}
+                          disabled={isRoleSwitchLocked && editingStaff.is_active}
+                          onChange={(e) =>
+                            setEditingStaff({ ...editingStaff, is_active: e.target.checked })
+                          }
+                          className="accent-[#A83232] w-4 h-4 rounded"
+                        />
+                        <span>Account Active</span>
+                        {isRoleSwitchLocked && editingStaff.is_active && (
+                          <span className="text-[11px] font-normal text-[#6E665E] dark:text-[#A6998C]">
+                            (Required for active Librarian)
+                          </span>
+                        )}
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#E6D7C3] dark:border-[#383028]">
+                      {!isSelfEdit && !isLastLibrarian ? (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingStaff(editingStaff)}
+                          className="w-full sm:w-auto px-3 py-2 rounded-xl border border-[#E8BDBD] bg-[#FDF3F3] hover:bg-[#A83232] text-[#A83232] hover:text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Remove Account
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center justify-end gap-2 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingStaff(null);
+                            setEditPassword('');
+                          }}
+                          className="flex-1 sm:flex-initial px-4 py-2 rounded-xl border border-[#D6C3A9] dark:border-[#383028] bg-white dark:bg-[#241E18] hover:bg-[#FAF5EE] text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={updatingStaff}
+                          className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {updatingStaff ? 'Saving...' : 'Save Changes'}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
                 </div>
               </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
+            );
+          })(),
+          document.body
+        )}
 
       {/* Remove Account Confirmation Modal */}
       {deletingStaff && createPortal(
