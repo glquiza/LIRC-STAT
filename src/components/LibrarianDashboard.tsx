@@ -15,7 +15,6 @@ import {
   FileType2,
   History,
   LayoutDashboard,
-  Radio,
   RefreshCw,
   Settings,
   Shield,
@@ -1025,8 +1024,8 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
             </div>
           </div>
 
-          {/* Active Monitoring Roster Banner */}
-          {allActiveMonitors.length > 0 ? (
+          {/* Active Monitoring Roster Banner (shown only when monitors are active) */}
+          {allActiveMonitors.length > 0 && (
             <div className="literary-card p-4 bg-gradient-to-r from-[#F8FAF7] via-[#F1F5EE] to-[#E8F0E2] dark:from-[#182515] dark:via-[#141F11] dark:to-[#10190E] border border-[#71865A]/45 dark:border-[#71865A]/50 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#71865A] animate-pulse shrink-0" />
@@ -1053,14 +1052,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
               <span className="text-[11px] font-stat font-semibold text-[#71865A] dark:text-[#92B577] bg-white dark:bg-[#201C18] px-2.5 py-0.5 rounded-full border border-[#C5D3B8] dark:border-[#383028]">
                 Real-Time Live Sync
               </span>
-            </div>
-          ) : (
-            <div className="literary-card px-4 py-3 bg-[#FAF5EE] dark:bg-[#201B17] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between text-xs text-[#6E665E] dark:text-[#A89887]">
-              <div className="flex items-center gap-2">
-                <Radio className="w-4 h-4 text-[#8C827A]" />
-                <span>No Student Assistants are currently actively monitoring library areas or service stations.</span>
-              </div>
-              <span className="text-[11px] font-semibold text-[#8C827A]">All Areas &amp; Stations Idle</span>
             </div>
           )}
 
