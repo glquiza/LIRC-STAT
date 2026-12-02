@@ -241,10 +241,10 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     try {
       await createViolation(
         {
-          violator_name: violatorName,
-          student_id: studentId,
-          course: course,
-          violation: violation,
+          violator_name: violatorName.trim().toUpperCase(),
+          student_id: studentId.trim().toUpperCase(),
+          course: course.trim().toUpperCase(),
+          violation: violation.trim(),
           recorded_by_id: profile.id,
           recorded_by_name: profile.full_name || 'Student Assistant',
           recorded_by_staff_code: profile.staff_code || '',
@@ -884,9 +884,9 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   type="text"
                   required
                   value={violatorName}
-                  onChange={(e) => setViolatorName(e.target.value)}
+                  onChange={(e) => setViolatorName(e.target.value.toUpperCase())}
                   placeholder="e.g. Gary Luis Alquiza"
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase placeholder:normal-case"
                 />
               </div>
 
@@ -899,7 +899,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                     type="text"
                     required
                     value={studentId}
-                    onChange={(e) => setStudentId(e.target.value)}
+                    onChange={(e) => setStudentId(e.target.value.toUpperCase())}
                     placeholder="e.g. 920155"
                     className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase placeholder:normal-case"
                   />
@@ -912,9 +912,9 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                     type="text"
                     required
                     value={course}
-                    onChange={(e) => setCourse(e.target.value)}
+                    onChange={(e) => setCourse(e.target.value.toUpperCase())}
                     placeholder="e.g. BSIT"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase placeholder:normal-case"
                   />
                 </div>
               </div>
