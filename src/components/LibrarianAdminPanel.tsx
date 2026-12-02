@@ -1434,17 +1434,7 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
                         </span>
                       </td>
                       <td className="py-3 px-4">
-                        {st.role === 'student_assistant' ? (
-                          <button
-                            type="button"
-                            onClick={() => openDutyScheduleModal(st.id)}
-                            className="px-2.5 py-1 rounded-md border border-[#D6C3A9] bg-[#FAF5EE] hover:bg-[#F5EBDD] text-[#A83232] text-[11px] font-semibold cursor-pointer transition whitespace-nowrap"
-                          >
-                            Manage
-                          </button>
-                        ) : (
-                          <span className="text-[#6E665E] font-stat">{item.scheduleSummary}</span>
-                        )}
+                        <span className="text-[#6E665E] font-stat">{item.scheduleSummary}</span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span
