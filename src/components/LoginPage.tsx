@@ -281,17 +281,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         throw new Error('Please enter your username and password.');
       }
 
-      if (cleanInput.includes('@')) {
-        throw new Error('Please sign in using your username only.');
+      if (/\s/.test(cleanInput)) {
+        throw new Error('Username cannot contain spaces.');
       }
 
       const { data: resolvedEmail, error: rpcError } = await supabase.rpc('resolve_login_email', {
         p_identifier: cleanInput,
       });
+
+      if (!rpcError && !resolvedEmail && cleanInput.includes('@')) {
+        throw new Error('Invalid username or password.');
+      }
+
+      const emailFallbackSlug =
+        cleanInput
+          .toLowerCase()
+          .replace(/[^a-z0-9_.-]/g, '') || cleanInput.toLowerCase();
       const targetEmail =
         !rpcError && resolvedEmail
           ? (resolvedEmail as string)
-          : `${cleanInput.toLowerCase()}@lirc.edu.ph`;
+          : `${emailFallbackSlug}@lirc.edu.ph`;
 
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email: targetEmail,
@@ -407,15 +416,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const cleanName = fullName.trim();
     const cleanId = studentId.trim();
     const cleanCourse = courseDepartment.trim();
-    const cleanUser = newUsername.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+    const rawUser = newUsername.trim();
 
-    if (!cleanName || !cleanId || !cleanCourse || !cleanUser || !newPassword) {
+    if (!cleanName || !cleanId || !cleanCourse || !rawUser || !newPassword) {
       setErrorMsg('Please complete all required personal details.');
       return;
     }
 
-    if (cleanUser.length < 3) {
-      setErrorMsg('Username must be at least 3 characters (letters, numbers, underscores).');
+    if (/\s/.test(rawUser)) {
+      setErrorMsg('Username cannot contain spaces.');
+      return;
+    }
+
+    if (rawUser.length < 3) {
+      setErrorMsg('Username must be at least 3 characters (no spaces allowed).');
       return;
     }
 
@@ -476,8 +490,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       const cleanName = fullName.trim();
       const cleanId = studentId.trim();
       const cleanCourse = courseDepartment.trim();
-      const cleanUser = newUsername.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
-      const generatedEmail = `${cleanUser}@lirc.edu.ph`;
+      const cleanUser = newUsername.replace(/\s+/g, '').trim();
+      const safeEmailSlug =
+        cleanUser
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')
+          .slice(0, 24) || 'staff';
+      const generatedEmail = `${safeEmailSlug}.${Date.now().toString(36)}@lirc.edu.ph`;
 
       const encodedPendingStaffCode = encodeRegistrationStaffCode({
         status: 'pending',
@@ -766,7 +785,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                       <input
                         type="text"
                         value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === ' ') e.preventDefault();
+                        }}
+                        onChange={(e) => setIdentifier(e.target.value.replace(/\s+/g, ''))}
                         placeholder="Enter your username"
                         autoComplete="username"
                         className="w-full h-12 px-4 rounded-2xl bg-[#FAF6F0]/60 border border-[#E6D7C3] text-[#332F2B] placeholder-[#6E665E]/50 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] transition"
@@ -943,8 +965,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                           type="text"
                           required
                           value={newUsername}
-                          onChange={(e) => setNewUsername(e.target.value)}
-                          placeholder="e.g. sa_clara"
+                          onKeyDown={(e) => {
+                            if (e.key === ' ') e.preventDefault();
+                          }}
+                          onChange={(e) => setNewUsername(e.target.value.replace(/\s+/g, ''))}
+                          placeholder="e.g. SA_Clara#26"
                           className="w-full h-10.5 px-3 rounded-xl bg-[#FAF6F0]/60 border border-[#D6C3A9] text-[#332F2B] text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] transition"
                         />
                       </div>

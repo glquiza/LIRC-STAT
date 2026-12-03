@@ -884,6 +884,12 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
       return;
     }
 
+    const cleanUsername = editingStaff.username.replace(/\s+/g, '').trim();
+    if (/\s/.test(editingStaff.username.trim()) || cleanUsername.length < 3) {
+      onNotify('error', 'Username must be at least 3 characters and cannot contain spaces.');
+      return;
+    }
+
     setUpdatingStaff(true);
     const parsedOrig = rawRow ? parseStaffAccount(rawRow) : null;
     const finalStaffCode =
@@ -899,7 +905,7 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
     const { error } = await supabase.rpc('admin_update_staff_account', {
       p_user_id: editingStaff.id,
       p_full_name: editingStaff.full_name,
-      p_username: editingStaff.username,
+      p_username: cleanUsername,
       p_staff_code: finalStaffCode,
       p_role: editingStaff.role,
       p_assigned_area_id: null,
@@ -2192,8 +2198,14 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
                             type="text"
                             required
                             value={editingStaff.username}
+                            onKeyDown={(e) => {
+                              if (e.key === ' ') e.preventDefault();
+                            }}
                             onChange={(e) =>
-                              setEditingStaff({ ...editingStaff, username: e.target.value })
+                              setEditingStaff({
+                                ...editingStaff,
+                                username: e.target.value.replace(/\s+/g, ''),
+                              })
                             }
                             className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#241E18] border border-[#D6C3A9] dark:border-[#383028] text-sm text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
                           />
