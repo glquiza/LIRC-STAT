@@ -1186,17 +1186,27 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         let savedRecord: OccupancyRecord | null = data as OccupancyRecord;
 
         if (error) {
-          const cleanReason = 'Recorded missing interval';
-          const { data: backfillData, error: backfillErr } = await supabase.rpc('admin_backfill_missing_record', {
-            p_record_date: todayDate,
-            p_time_slot: targetSlotToSubmit,
-            p_area_id: activeArea.id,
-            p_occupancy_count: cleanCount,
-            p_reason: cleanReason,
-            p_notes: cleanNotes,
-          });
+          let backfillErrMsg = '';
+          if (profile.role === 'librarian') {
+            const { data: backfillData, error: backfillErr } = await supabase.rpc(
+              'admin_backfill_missing_record',
+              {
+                p_record_date: todayDate,
+                p_time_slot: targetSlotToSubmit,
+                p_area_id: activeArea.id,
+                p_occupancy_count: cleanCount,
+                p_reason: 'Recorded missing interval',
+                p_notes: cleanNotes,
+              }
+            );
+            if (!backfillErr && backfillData) {
+              savedRecord = backfillData as OccupancyRecord;
+            } else {
+              backfillErrMsg = backfillErr?.message || '';
+            }
+          }
 
-          if (backfillErr) {
+          if (!savedRecord) {
             const { data: directData, error: directErr } = await supabase
               .from('occupancy_records')
               .insert({
@@ -1214,15 +1224,16 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
             if (directErr) {
               console.error('Failed to submit occupancy record:', error, directErr);
-              // Revert optimistic update on failure
               setTodayRecords((prev) => prev.filter((r) => r.id !== tempId));
               setHistoryRecords((prev) => prev.filter((r) => r.id !== tempId));
-              showToast('error', error.message || directErr.message);
+              const fallbackMsg =
+                error.message && !/librarian|backfill/i.test(error.message)
+                  ? error.message
+                  : directErr.message || backfillErrMsg || 'Unable to save interval count.';
+              showToast('error', fallbackMsg);
               return;
             }
             savedRecord = directData as OccupancyRecord;
-          } else {
-            savedRecord = backfillData as OccupancyRecord;
           }
         }
 
@@ -1486,18 +1497,30 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     // 4. Asynchronously send network request to Supabase without blocking UI
     (async () => {
       try {
-        const { data, error } = await supabase.rpc('admin_backfill_missing_record', {
-          p_record_date: targetDate,
-          p_time_slot: targetSlot,
-          p_area_id: targetArea.id,
-          p_occupancy_count: cleanCount,
-          p_reason: cleanReason,
-          p_notes: encodedNotes,
-        });
+        let savedRecord: OccupancyRecord | null = null;
+        let primaryErrMsg = '';
 
-        let savedRecord: OccupancyRecord | null = data as OccupancyRecord;
+        // Student Assistants & Librarians use submit_occupancy_record with p_fallback_slot for today's completed intervals
+        if (targetDate === todayDate) {
+          const { data: submitData, error: submitErr } = await supabase.rpc(
+            'submit_occupancy_record',
+            {
+              p_area_id: targetArea.id,
+              p_occupancy_count: cleanCount,
+              p_notes: encodedFallbackNotes,
+              p_session_id: myActiveSession?.id || null,
+              p_fallback_slot: targetSlot,
+            }
+          );
+          if (!submitErr && submitData) {
+            savedRecord = submitData as OccupancyRecord;
+          } else if (submitErr) {
+            primaryErrMsg = submitErr.message || '';
+          }
+        }
 
-        if (error) {
+        // Direct insert into occupancy_records (allowed for all active authenticated staff)
+        if (!savedRecord) {
           const { data: directData, error: directErr } = await supabase
             .from('occupancy_records')
             .insert({
@@ -1513,22 +1536,59 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             .select()
             .single();
 
-          if (directErr) {
-            console.error('Failed to backfill missing record:', error, directErr);
-            // Revert optimistic update on failure
-            setTodayRecords((prev) => prev.filter((r) => r.id !== tempId));
-            setHistoryRecords((prev) => prev.filter((r) => r.id !== tempId));
-            showToast('error', `Failed to save: ${error.message || directErr.message}`);
-            return;
+          if (!directErr && directData) {
+            savedRecord = directData as OccupancyRecord;
+          } else {
+            // Optional Librarian-only backfill fallback (never invoke or surface Librarian-only error for SAs)
+            if (profile.role === 'librarian') {
+              const { data: backfillData, error: backfillErr } = await supabase.rpc(
+                'admin_backfill_missing_record',
+                {
+                  p_record_date: targetDate,
+                  p_time_slot: targetSlot,
+                  p_area_id: targetArea.id,
+                  p_occupancy_count: cleanCount,
+                  p_reason: cleanReason,
+                  p_notes: encodedNotes,
+                }
+              );
+              if (!backfillErr && backfillData) {
+                savedRecord = backfillData as OccupancyRecord;
+              }
+            }
+
+            // If record already exists on server (duplicate slot), sync cleanly instead of failing
+            if (!savedRecord) {
+              const { data: existingRow } = await supabase
+                .from('occupancy_records')
+                .select('*')
+                .eq('record_date', targetDate)
+                .eq('time_slot', targetSlot)
+                .eq('area_id', targetArea.id)
+                .maybeSingle();
+
+              if (existingRow) {
+                savedRecord = existingRow as OccupancyRecord;
+              } else if (directErr) {
+                console.error('Failed to record interval:', directErr, primaryErrMsg);
+                setTodayRecords((prev) => prev.filter((r) => r.id !== tempId));
+                setHistoryRecords((prev) => prev.filter((r) => r.id !== tempId));
+                const rawErr = directErr.message || primaryErrMsg || 'Unable to save interval count.';
+                const safeErr = /only\s+(the\s+)?librarian.*backfill/i.test(rawErr)
+                  ? 'Unable to save interval count right now. Please try again.'
+                  : rawErr;
+                showToast('error', `Failed to save: ${safeErr}`);
+                return;
+              }
+            }
           }
-          savedRecord = directData as OccupancyRecord;
         }
 
         if (savedRecord) {
           setTodayRecords((prev) => prev.map((r) => (r.id === tempId ? savedRecord! : r)));
         }
       } catch (err: any) {
-        console.error('Network error during backfill:', err);
+        console.error('Network error during interval logging:', err);
       } finally {
         loadDashboardData(true);
         if (viewMode === 'history') {

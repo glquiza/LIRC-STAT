@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell,
   BookOpen,
@@ -152,6 +153,7 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
   const notifRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const notifDropdownRef = useRef<HTMLDivElement>(null);
+  const notifMobileModalRef = useRef<HTMLDivElement>(null);
   const userDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -168,10 +170,15 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inNotifAnchor = Boolean(notifRef.current && notifRef.current.contains(target));
+      const inNotifMobile = Boolean(
+        notifMobileModalRef.current && notifMobileModalRef.current.contains(target)
+      );
+      if (!inNotifAnchor && !inNotifMobile) {
         setNotifOpen(false);
       }
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setUserMenuOpen(false);
       }
     };
@@ -523,54 +530,134 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
                 </button>
 
                 {notifOpen && (
-                  <div ref={notifDropdownRef} className="absolute right-0 mt-2 w-[calc(100vw-24px)] max-w-sm sm:w-96 bg-[#FFFFFF] rounded-2xl border border-[#E6D7C3] shadow-xl py-2 z-50">
-                    <div className="px-4 py-2 border-b border-[#E6D7C3] flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#332F2B]">
-                        System &amp; Duty Notifications
-                      </span>
-                      <span className="text-[11px] font-stat font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] text-[#7D5B06] border border-[#E7B84B]/50">
-                        {notifications.length}
-                      </span>
+                  <>
+                    {/* Desktop & Tablet Dropdown (>= 640px) */}
+                    <div
+                      ref={notifDropdownRef}
+                      className="hidden sm:block absolute right-0 mt-2 w-96 bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-xl py-2 z-50"
+                    >
+                      <div className="px-4 py-2 border-b border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                          System &amp; Duty Notifications
+                        </span>
+                        <span className="text-[11px] font-stat font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] dark:bg-[#2C2210] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
+                          {notifications.length}
+                        </span>
+                      </div>
+
+                      {notifications.length === 0 ? (
+                        <div className="px-4 py-6 text-center text-xs text-[#6E665E] dark:text-[#A6998C]">
+                          All library intervals are up to date.
+                        </div>
+                      ) : (
+                        <div className="max-h-72 overflow-y-auto divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]">
+                          {notifications.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                setNotifOpen(false);
+                                n.onClick?.();
+                              }}
+                              className="w-full text-left px-4 py-3 hover:bg-[#FAF5EE] dark:hover:bg-[#25201A] transition flex items-start gap-2.5 cursor-pointer"
+                            >
+                              <span
+                                className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                                  n.tone === 'mustard'
+                                    ? 'bg-[#E7B84B]'
+                                    : n.tone === 'sage'
+                                    ? 'bg-[#71865A]'
+                                    : 'bg-[#A83232]'
+                                }`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] break-words">
+                                  {n.title}
+                                </div>
+                                <div className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-0.5 break-words leading-relaxed">
+                                  {n.description}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
-                    {notifications.length === 0 ? (
-                      <div className="px-4 py-6 text-center text-xs text-[#6E665E]">
-                        All library intervals are up to date.
-                      </div>
-                    ) : (
-                      <div className="max-h-64 overflow-y-auto divide-y divide-[#E6D7C3]/60">
-                        {notifications.map((n) => (
-                          <button
-                            key={n.id}
-                            type="button"
-                            onClick={() => {
-                              setNotifOpen(false);
-                              n.onClick?.();
-                            }}
-                            className="w-full text-left px-4 py-3 hover:bg-[#FAF5EE] transition flex items-start gap-2.5 cursor-pointer"
-                          >
-                            <span
-                              className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                                n.tone === 'mustard'
-                                  ? 'bg-[#E7B84B]'
-                                  : n.tone === 'sage'
-                                  ? 'bg-[#71865A]'
-                                  : 'bg-[#A83232]'
-                              }`}
-                            />
-                            <div>
-                              <div className="text-xs font-semibold text-[#332F2B]">
-                                {n.title}
-                              </div>
-                              <div className="text-[11px] text-[#6E665E] mt-0.5">
-                                {n.description}
-                              </div>
+                    {/* Mobile Notification Modal (< 640px) — portaled cleanly so it stays centered and never clips off-screen */}
+                    {createPortal(
+                      <div
+                        className="fixed inset-0 z-[9999] bg-[#1A1613]/55 dark:bg-black/75 backdrop-blur-[2px] flex items-start justify-center pt-16 px-3 pb-4 sm:hidden animate-literary-fade"
+                        onClick={() => setNotifOpen(false)}
+                      >
+                        <div
+                          ref={notifMobileModalRef}
+                          onClick={(e) => e.stopPropagation()}
+                          className="w-full max-w-md bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+                        >
+                          <div className="h-1 w-full bg-gradient-to-r from-[#A83232] via-[#E7B84B] to-[#71865A] shrink-0" />
+                          <div className="px-4 py-3 border-b border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2 bg-[#FAF5EE]/70 dark:bg-[#241E18] shrink-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Bell className="w-4 h-4 text-[#A83232] dark:text-[#E25D5D] shrink-0" />
+                              <span className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE] truncate">
+                                System &amp; Duty Notifications
+                              </span>
+                              <span className="text-[11px] font-stat font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] dark:bg-[#2C2210] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50 shrink-0">
+                                {notifications.length}
+                              </span>
                             </div>
-                          </button>
-                        ))}
-                      </div>
+                            <button
+                              type="button"
+                              onClick={() => setNotifOpen(false)}
+                              className="p-1.5 rounded-lg hover:bg-[#E6D7C3]/60 dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer shrink-0"
+                              aria-label="Close notifications"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          {notifications.length === 0 ? (
+                            <div className="px-4 py-8 text-center text-xs text-[#6E665E] dark:text-[#A6998C]">
+                              All library intervals are up to date.
+                            </div>
+                          ) : (
+                            <div className="overflow-y-auto divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]">
+                              {notifications.map((n) => (
+                                <button
+                                  key={n.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifOpen(false);
+                                    n.onClick?.();
+                                  }}
+                                  className="w-full text-left px-4 py-3.5 hover:bg-[#FAF5EE] dark:hover:bg-[#25201A] active:bg-[#F5EBDD] transition flex items-start gap-3 cursor-pointer"
+                                >
+                                  <span
+                                    className={`w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${
+                                      n.tone === 'mustard'
+                                        ? 'bg-[#E7B84B]'
+                                        : n.tone === 'sage'
+                                        ? 'bg-[#71865A]'
+                                        : 'bg-[#A83232]'
+                                    }`}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE] break-words">
+                                      {n.title}
+                                    </div>
+                                    <div className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-1 break-words leading-relaxed">
+                                      {n.description}
+                                    </div>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>,
+                      document.body
                     )}
-                  </div>
+                  </>
                 )}
               </div>
 
