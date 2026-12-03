@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
   Download,
+  Edit3,
   FileSpreadsheet,
   FileText,
   Filter,
@@ -28,12 +30,15 @@ import { UserProfile } from '../types/lirc';
 import {
   calculateEffectiveRemainingSeconds,
   createViolation,
+  DEFAULT_TIMER_DURATION_MINUTES,
   DEFAULT_TIMER_DURATION_SECONDS,
   exportViolationsToExcel,
   exportViolationsToPDF,
   exportViolationsToWord,
   fetchViolations,
   formatTimerCountdown,
+  formatTimerDurationButton,
+  formatTimerDurationText,
   LibraryViolationRecord,
   removeViolation,
   resolveEffectiveTimerStatus,
@@ -77,16 +82,23 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Form states for Student Assistant
+  // Form states for Student Assistant / Librarian
   const [violatorName, setViolatorName] = useState<string>('');
   const [studentId, setStudentId] = useState<string>('');
   const [course, setCourse] = useState<string>('');
   const [violation, setViolation] = useState<string>('');
+  const [timerMinutesInput, setTimerMinutesInput] = useState<string>(
+    String(DEFAULT_TIMER_DURATION_MINUTES)
+  );
   const [notes, setNotes] = useState<string>('');
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [showAddModal, setShowAddModal] = useState<boolean>(false);
+
+  // Inline custom timer duration editor for stopped records
+  const [editingDurationId, setEditingDurationId] = useState<string | null>(null);
+  const [editingDurationMinutes, setEditingDurationMinutes] = useState<string>('');
 
   // Deletion modal state
   const [recordToDelete, setRecordToDelete] = useState<LibraryViolationRecord | null>(null);
@@ -214,41 +226,87 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     }
   };
 
+  // Handle updating duration for a stopped/unstarted record
+  const handleSaveCustomDuration = async (record: LibraryViolationRecord) => {
+    const parsed = parseInt(editingDurationMinutes, 10);
+    const validMinutes =
+      Number.isFinite(parsed) && parsed > 0
+        ? Math.min(480, parsed)
+        : DEFAULT_TIMER_DURATION_MINUTES;
+    const newDurationSeconds = validMinutes * 60;
+
+    try {
+      completingIdsRef.current.delete(record.id);
+      await updateViolationTimer(
+        record.id,
+        {
+          timer_duration_seconds: newDurationSeconds,
+          remaining_seconds: newDurationSeconds,
+          timer_status: 'stopped',
+          timer_started_at: null,
+          completed_at: null,
+        },
+        supabase
+      );
+      setEditingDurationId(null);
+      setEditingDurationMinutes('');
+      await loadData();
+    } catch (err) {
+      console.error('[ViolatorsLogbook] Update duration error:', err);
+    }
+  };
+
   // Handle Add Violation
   const handleSubmitViolation = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setFormSuccess(null);
 
-    if (!violatorName.trim()) {
+    const cleanName = violatorName.trim().toUpperCase();
+    const cleanStudentId = studentId.replace(/\D/g, '').trim();
+    const cleanCourse = course.trim().toUpperCase();
+    const cleanViolation = violation.trim().toUpperCase();
+
+    if (!cleanName) {
       setFormError("Please enter the violator's full name.");
       return;
     }
-    if (!studentId.trim()) {
-      setFormError("Please enter the violator's student ID.");
+    if (!cleanStudentId || !/^\d+$/.test(cleanStudentId)) {
+      setFormError("Please enter a valid numeric Student ID (digits 0–9 only).");
       return;
     }
-    if (!course.trim()) {
+    if (!cleanCourse) {
       setFormError("Please enter the violator's course or academic program.");
       return;
     }
-    if (!violation.trim()) {
-      setFormError('Please select or specify the violation committed.');
+    if (!cleanViolation) {
+      setFormError('Please specify the violation committed.');
       return;
     }
+
+    const parsedMinutes = parseInt(timerMinutesInput, 10);
+    if (timerMinutesInput.trim() !== '' && (!Number.isFinite(parsedMinutes) || parsedMinutes <= 0)) {
+      setFormError('Countdown timer duration must be at least 1 minute.');
+      return;
+    }
+    const effectiveMinutes =
+      timerMinutesInput.trim() === ''
+        ? DEFAULT_TIMER_DURATION_MINUTES
+        : Math.min(480, Math.max(1, parsedMinutes));
+    const durationSeconds = effectiveMinutes * 60;
 
     setSubmitting(true);
     try {
       await createViolation(
         {
-          violator_name: violatorName.trim().toUpperCase(),
-          student_id: studentId.trim().toUpperCase(),
-          course: course.trim().toUpperCase(),
-          violation: violation.trim(),
+          violator_name: cleanName,
+          student_id: cleanStudentId,
+          course: cleanCourse,
+          violation: cleanViolation,
           recorded_by_id: profile.id,
           recorded_by_name: profile.full_name || 'Student Assistant',
           recorded_by_staff_code: profile.staff_code || '',
-          timer_duration_seconds: DEFAULT_TIMER_DURATION_SECONDS,
+          timer_duration_seconds: durationSeconds,
           notes: notes.trim(),
         },
         supabase
@@ -259,8 +317,13 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       setStudentId('');
       setCourse('');
       setViolation('');
+      setTimerMinutesInput(String(DEFAULT_TIMER_DURATION_MINUTES));
       setNotes('');
-      setFormSuccess('Violation record successfully logged with 1-hour countdown timer!');
+      setFormSuccess(
+        `Violation record successfully logged with a ${formatTimerDurationText(
+          durationSeconds
+        )} countdown timer!`
+      );
       setShowAddModal(false);
       await loadData();
 
@@ -373,8 +436,8 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                 Violators Logbook
               </h1>
               <p className="text-white/80 text-sm mt-0.5 max-w-2xl">
-                Official register for logging library policy violations with dedicated 1-hour
-                monitoring countdown timers, resolution tracking, and administrative audit reports.
+                Official register for logging library policy violations with customizable
+                monitoring countdown timers (default 1 hour), resolution tracking, and administrative audit reports.
               </p>
             </div>
           </div>
@@ -550,7 +613,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
           </div>
           <div className="min-w-0">
             <div className="text-xl sm:text-2xl font-bold text-emerald-700 dark:text-[#71865A] truncate">{completedCount}</div>
-            <div className="text-[10px] sm:text-xs font-medium text-stone-500 dark:text-[#A6998C] uppercase tracking-wider truncate">Completed (1 Hr)</div>
+            <div className="text-[10px] sm:text-xs font-medium text-stone-500 dark:text-[#A6998C] uppercase tracking-wider truncate">Completed Timers</div>
           </div>
         </div>
       </div>
@@ -613,7 +676,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               Recorded Violations ({filteredRecords.length})
             </h2>
             <p className="text-xs text-stone-500 dark:text-[#A6998C]">
-              Each record includes its 1-hour timer with Play, Pause, Completed status, and Remove controls.
+              Each record includes a customizable countdown timer (default 1 hour) with Play, Pause, Resume, Completed status, and Remove controls.
             </p>
           </div>
           {mode === 'librarian' && (
@@ -651,7 +714,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   <th className="py-3 px-4 whitespace-nowrap">Violator & Student Info</th>
                   <th className="py-3 px-4 whitespace-nowrap">Violation Details</th>
                   <th className="py-3 px-4 whitespace-nowrap">Recorded By</th>
-                  <th className="py-3 px-4 text-center w-52 whitespace-nowrap">1-Hour Countdown Timer</th>
+                  <th className="py-3 px-4 text-center w-56 whitespace-nowrap">Countdown Timer</th>
                   <th className="py-3 px-4 text-right w-24 whitespace-nowrap">Action</th>
                 </tr>
               </thead>
@@ -659,6 +722,11 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                 {filteredRecords.map((record, index) => {
                   const effStatus = resolveEffectiveTimerStatus(record);
                   const effRemaining = calculateEffectiveRemainingSeconds(record);
+                  const durationSecs =
+                    record.timer_duration_seconds || DEFAULT_TIMER_DURATION_SECONDS;
+                  const durationButtonLabel = formatTimerDurationButton(durationSecs);
+                  const durationTextLabel = formatTimerDurationText(durationSecs);
+                  const isEditingThisDuration = editingDurationId === record.id;
 
                   return (
                     <tr
@@ -714,16 +782,16 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                         )}
                       </td>
 
-                      {/* 1-Hour Countdown Timer Button & Controls */}
+                      {/* Countdown Timer Button & Controls */}
                       <td className="py-3.5 px-4 text-center">
                         <div className="flex flex-col items-center justify-center gap-1.5">
-                          {/* Timer Status Card with Play/Pause Button */}
+                          {/* Timer Status Card with Play/Pause/Resume & Custom Duration */}
                           {effStatus === 'completed' ? (
                             <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-[#9DD390] border border-emerald-300 dark:border-emerald-800 font-bold text-xs shadow-sm">
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#71865A]" />
                               <span>Completed</span>
                               <span className="text-[10px] font-normal text-emerald-700 dark:text-[#88C57B] ml-1">
-                                (1 Hr Finished)
+                                ({durationTextLabel} Finished)
                               </span>
                             </div>
                           ) : effStatus === 'running' ? (
@@ -736,9 +804,10 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
 
                               {/* Pause Button */}
                               <button
+                                type="button"
                                 onClick={() => handlePauseTimer(record)}
                                 className="p-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition active:scale-95 cursor-pointer"
-                                title="Pause 1-Hour Countdown (retains remaining time)"
+                                title={`Pause ${durationTextLabel} Countdown (retains remaining time)`}
                               >
                                 <Pause className="w-3.5 h-3.5" />
                               </button>
@@ -756,23 +825,78 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
 
                               {/* Play / Resume Button */}
                               <button
+                                type="button"
                                 onClick={() => handlePlayTimer(record)}
                                 className="p-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition active:scale-95 cursor-pointer"
-                                title="Resume 1-Hour Countdown"
+                                title={`Resume ${durationTextLabel} Countdown`}
                               >
                                 <Play className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                          ) : isEditingThisDuration ? (
+                            /* Inline custom duration editor before starting timer */
+                            <div className="inline-flex items-center gap-1.5 bg-stone-50 dark:bg-[#251F1A] p-1.5 rounded-xl border border-stone-200 dark:border-[#383028]">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
+                                value={editingDurationMinutes}
+                                onChange={(e) =>
+                                  setEditingDurationMinutes(e.target.value.replace(/\D/g, ''))
+                                }
+                                placeholder="60"
+                                className="w-14 px-2 py-1 text-xs font-mono font-bold text-center rounded-lg border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#1E1915] text-stone-900 dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                                title="Duration in minutes (1–480)"
+                              />
+                              <span className="text-[10px] font-medium text-stone-500 dark:text-[#A6998C]">
+                                min
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveCustomDuration(record)}
+                                className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer transition"
+                                title="Save custom duration"
+                              >
+                                <Check className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingDurationId(null);
+                                  setEditingDurationMinutes('');
+                                }}
+                                className="p-1.5 rounded-lg bg-stone-200 dark:bg-[#332B24] hover:bg-stone-300 text-stone-700 dark:text-[#D6C7B7] cursor-pointer transition"
+                                title="Cancel"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
                           ) : (
                             /* Stopped / Ready state */
-                            <button
-                              onClick={() => handlePlayTimer(record)}
-                              className="px-3 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8B2626] text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-                              title="Start 1-Hour Countdown Timer"
-                            >
-                              <Play className="w-3.5 h-3.5" />
-                              <span>Start 1-Hr Timer</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handlePlayTimer(record)}
+                                className="px-3 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8B2626] text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                                title={`Start ${durationTextLabel} Countdown Timer`}
+                              >
+                                <Play className="w-3.5 h-3.5" />
+                                <span>Start {durationButtonLabel} Timer</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingDurationId(record.id);
+                                  setEditingDurationMinutes(
+                                    String(Math.max(1, Math.round(durationSecs / 60)))
+                                  );
+                                }}
+                                className="p-1.5 rounded-xl border border-stone-200 dark:border-[#383028] bg-stone-50 dark:bg-[#251F1A] hover:bg-stone-100 dark:hover:bg-[#332B24] text-stone-600 dark:text-[#D6C7B7] cursor-pointer transition"
+                                title="Customize countdown duration"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
 
                           {/* Completion or Started sub-label */}
@@ -897,11 +1021,24 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   </label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
                     required
                     value={studentId}
-                    onChange={(e) => setStudentId(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key.length === 1 &&
+                        !/^\d$/.test(e.key) &&
+                        !e.ctrlKey &&
+                        !e.metaKey &&
+                        !e.altKey
+                      ) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => setStudentId(e.target.value.replace(/\D/g, ''))}
                     placeholder="e.g. 920155"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase placeholder:normal-case"
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] font-mono placeholder:font-sans"
                   />
                 </div>
                 <div>
@@ -927,10 +1064,87 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   type="text"
                   required
                   value={violation}
-                  onChange={(e) => setViolation(e.target.value)}
+                  onChange={(e) => setViolation(e.target.value.toUpperCase())}
                   placeholder="Specify violation..."
-                  className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#251F1A] text-stone-900 dark:text-[#F0E8DE] placeholder-stone-400 dark:placeholder-[#8F8275] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] uppercase placeholder:normal-case"
                 />
+              </div>
+
+              {/* Customizable Countdown Timer Duration (Default: 60 minutes / 1 hour) */}
+              <div className="p-3.5 rounded-xl border border-stone-200 dark:border-[#383028] bg-stone-50/70 dark:bg-[#251F1A] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-stone-700 dark:text-[#D6C7B7] uppercase tracking-wider flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#A83232] dark:text-[#E25D5D]" />
+                    <span>Countdown Timer Duration (Minutes)</span>
+                  </label>
+                  <span className="text-[11px] font-semibold text-[#71865A]">
+                    Default: 60 mins (1 Hr)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={timerMinutesInput}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key.length === 1 &&
+                          !/^\d$/.test(e.key) &&
+                          !e.ctrlKey &&
+                          !e.metaKey &&
+                          !e.altKey
+                        ) {
+                          e.preventDefault();
+                        }
+                      }}
+                      onChange={(e) => setTimerMinutesInput(e.target.value.replace(/\D/g, ''))}
+                      placeholder="60"
+                      className="w-20 px-3 py-1.5 text-sm font-mono font-bold text-center rounded-xl border border-stone-300 dark:border-[#383028] bg-white dark:bg-[#1E1915] text-stone-900 dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                    />
+                    <span className="text-xs font-medium text-stone-600 dark:text-[#A6998C]">
+                      minutes
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[15, 30, 45, 60, 90, 120].map((mins) => {
+                      const active =
+                        (timerMinutesInput.trim() === '' ? 60 : Number(timerMinutesInput)) === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => setTimerMinutesInput(String(mins))}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                            active
+                              ? 'bg-[#A83232] text-white border-[#A83232]'
+                              : 'bg-white dark:bg-[#1E1915] text-stone-700 dark:text-[#D6C7B7] border-stone-200 dark:border-[#383028] hover:bg-stone-100 dark:hover:bg-[#332B24]'
+                          }`}
+                        >
+                          {mins === 60 ? '60m (1 Hr)' : `${mins}m`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-stone-500 dark:text-[#A6998C]">
+                  {(() => {
+                    const parsed = parseInt(timerMinutesInput, 10);
+                    const effMins =
+                      timerMinutesInput.trim() === ''
+                        ? 60
+                        : Number.isFinite(parsed) && parsed > 0
+                        ? Math.min(480, parsed)
+                        : 60;
+                    return `Selected timer: ${formatTimerDurationText(
+                      effMins * 60
+                    )} (${formatTimerCountdown(effMins * 60)}). Leave blank to use the 1-hour default.`;
+                  })()}
+                </p>
               </div>
 
               <div className="p-3 bg-stone-50 dark:bg-[#251F1A] rounded-xl border border-stone-200 dark:border-[#383028] text-xs text-stone-600 dark:text-[#A6998C]">

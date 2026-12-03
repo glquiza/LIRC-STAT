@@ -48,7 +48,46 @@ export const VIOLATION_CARRIER_PREFIX = 'VIOLATION_CARRIER::';
 export const VIOLATION_UPDATE_PREFIX = 'VIOLATION_UPDATE::';
 export const VIOLATION_DELETE_PREFIX = 'VIOLATION_DELETE::';
 export const VIOLATION_STAFF_CODE_PREFIX = 'VIOL_REC::';
-export const DEFAULT_TIMER_DURATION_SECONDS = 3600; // 1 hour
+export const DEFAULT_TIMER_DURATION_MINUTES = 60;
+export const DEFAULT_TIMER_DURATION_SECONDS = DEFAULT_TIMER_DURATION_MINUTES * 60; // 1 hour
+
+/**
+ * Formats a timer duration in seconds into a compact badge/button label
+ * (e.g. 3600 -> "1-Hr", 1800 -> "30-Min", 5400 -> "1h 30m").
+ */
+export function formatTimerDurationButton(seconds: number): string {
+  const mins = Math.max(1, Math.round((Number(seconds) || DEFAULT_TIMER_DURATION_SECONDS) / 60));
+  if (mins === 60) return '1-Hr';
+  if (mins % 60 === 0) {
+    const hrs = mins / 60;
+    return `${hrs}-Hr`;
+  }
+  if (mins > 60) {
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return `${hrs}h ${rem}m`;
+  }
+  return `${mins}-Min`;
+}
+
+/**
+ * Formats a timer duration in seconds into a readable completion label
+ * (e.g. 3600 -> "1 Hr", 1800 -> "30 Mins", 5400 -> "1 Hr 30 Mins").
+ */
+export function formatTimerDurationText(seconds: number): string {
+  const mins = Math.max(1, Math.round((Number(seconds) || DEFAULT_TIMER_DURATION_SECONDS) / 60));
+  if (mins === 60) return '1 Hr';
+  if (mins % 60 === 0) {
+    const hrs = mins / 60;
+    return `${hrs} Hrs`;
+  }
+  if (mins > 60) {
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return `${hrs} Hr${hrs > 1 ? 's' : ''} ${rem} Min${rem > 1 ? 's' : ''}`;
+  }
+  return `${mins} Min${mins > 1 ? 's' : ''}`;
+}
 
 /**
  * Unicode-safe Base64 encoder (handles non-ASCII Philippine student names safely)
@@ -509,7 +548,10 @@ export async function createViolation(
   },
   supabase?: SupabaseClient | null
 ): Promise<LibraryViolationRecord> {
-  const duration = payload.timer_duration_seconds || DEFAULT_TIMER_DURATION_SECONDS;
+  const duration =
+    payload.timer_duration_seconds && payload.timer_duration_seconds > 0
+      ? Math.round(payload.timer_duration_seconds)
+      : DEFAULT_TIMER_DURATION_SECONDS;
   const now = new Date().toISOString();
   const id = typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
@@ -517,10 +559,10 @@ export async function createViolation(
 
   const newRecord: LibraryViolationRecord = {
     id,
-    violator_name: payload.violator_name.trim(),
-    student_id: payload.student_id.trim().toUpperCase(),
+    violator_name: payload.violator_name.trim().toUpperCase(),
+    student_id: payload.student_id.replace(/\D/g, '').trim(),
     course: payload.course.trim().toUpperCase(),
-    violation: payload.violation.trim(),
+    violation: payload.violation.trim().toUpperCase(),
     recorded_by_id: payload.recorded_by_id || null,
     recorded_by_name: payload.recorded_by_name.trim(),
     recorded_by_staff_code: payload.recorded_by_staff_code || '',
@@ -612,6 +654,9 @@ export async function updateViolationTimer(
         updated_at: updatedRecord.updated_at,
       };
       if (updates.timer_status !== undefined) dbPayload.timer_status = updates.timer_status;
+      if (updates.timer_duration_seconds !== undefined) {
+        dbPayload.timer_duration_seconds = updates.timer_duration_seconds;
+      }
       if (updates.remaining_seconds !== undefined) dbPayload.remaining_seconds = updates.remaining_seconds;
       if (updates.timer_started_at !== undefined) dbPayload.timer_started_at = updates.timer_started_at;
       if (updates.completed_at !== undefined) dbPayload.completed_at = updates.completed_at;
@@ -795,13 +840,13 @@ export function exportViolationsToExcel(
 
   const headerRows: (string | number)[][] = [
     ['LIRC MANAGEMENT SYSTEM – LEARNING & INFORMATION RESOURCE CENTER'],
-    ['VIOLATORS LOGBOOK & ONE-HOUR MONITORING REGISTRY'],
+    ['VIOLATORS LOGBOOK & MONITORING REGISTRY'],
     [`Generated Date: ${new Date().toLocaleString()}`, '', `Prepared By: ${preparedBy}`],
     [],
     ['EXECUTIVE SUMMARY'],
     ['Total Violations Logged', totalViolations],
-    ['Currently Active / Running 1-Hour Timers', runningCount],
-    ['Completed 1-Hour Monitoring Periods', completedCount],
+    ['Currently Active / Running Timers', runningCount],
+    ['Completed Monitoring Periods', completedCount],
     ['Paused Timers', pausedCount],
     ['Pending / Stopped Timers', stoppedCount],
     [],
@@ -901,7 +946,7 @@ export function exportViolationsToPDF(
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
-  doc.text('VIOLATORS LOGBOOK & 1-HOUR MONITORING REGISTRY REPORT', 14, 18);
+  doc.text('VIOLATORS LOGBOOK & MONITORING REGISTRY REPORT', 14, 18);
 
   // Metadata block
   doc.setFontSize(8.5);
@@ -1118,7 +1163,7 @@ export async function exportViolationsToWord(
             spacing: { after: 120 },
             children: [
               new TextRun({
-                text: 'VIOLATORS LOGBOOK & ONE-HOUR MONITORING REGISTRY REPORT',
+                text: 'VIOLATORS LOGBOOK & MONITORING REGISTRY REPORT',
                 bold: true,
                 size: 20,
                 color: '374151',
