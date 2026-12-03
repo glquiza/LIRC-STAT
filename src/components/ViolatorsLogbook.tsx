@@ -419,7 +419,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
           <div className="absolute right-0 top-0 w-96 h-full bg-white/5 transform skew-x-12" />
         </div>
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
+          <div className="flex items-center gap-4">
             <div className="w-13 h-13 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 flex items-center justify-center p-3 text-amber-300 shadow-inner">
               <ShieldAlert className="w-8 h-8" />
             </div>
@@ -435,10 +435,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               <h1 className="text-2xl font-bold tracking-tight text-white mt-1">
                 Violators Logbook
               </h1>
-              <p className="text-white/80 text-sm mt-0.5 max-w-2xl">
-                Official register for logging library policy violations with customizable
-                monitoring countdown timers (default 1 hour), resolution tracking, and administrative audit reports.
-              </p>
             </div>
           </div>
 
@@ -453,15 +449,14 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               <span>Refresh</span>
             </button>
 
-            {mode === 'student_assistant' && (
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="px-4 py-2 rounded-xl bg-[#E7B84B] hover:bg-[#d6a539] text-[#332F2B] text-xs font-bold transition shadow-md flex items-center gap-1.5 transform hover:-translate-y-0.5 active:translate-y-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Log New Violation</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="px-4 py-2 rounded-xl bg-[#E7B84B] hover:bg-[#d6a539] text-[#332F2B] text-xs font-bold transition shadow-md flex items-center gap-1.5 transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Log New Violation</span>
+            </button>
 
             {mode === 'librarian' && (
               <div className="relative" ref={exportDropdownRef}>
@@ -679,15 +674,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               Each record includes a customizable countdown timer (default 1 hour) with Play, Pause, Resume, Completed status, and Remove controls.
             </p>
           </div>
-          {mode === 'librarian' && (
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="px-3.5 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8B2626] text-white text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Log Violation</span>
-            </button>
-          )}
         </div>
 
         {loading ? (
