@@ -540,7 +540,26 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
     }
   };
 
+  const latestRemovableSlotKey = useMemo(() => {
+    if (slotsList.length <= 1) return null;
+    const sorted = [...slotsList].sort((a, b) => a.value.localeCompare(b.value));
+    return sorted[sorted.length - 1]?.value || null;
+  }, [slotsList]);
+
   const handleDeleteSlot = async (slot: TimeSlotDefinition) => {
+    if (deletingSlotKey !== null) return;
+    if (slotsList.length <= 1) {
+      onNotify('error', 'At least one operating time interval must remain active.');
+      return;
+    }
+    if (slot.value !== latestRemovableSlotKey) {
+      onNotify(
+        'error',
+        'Time intervals can only be removed one at a time, from newest to oldest.'
+      );
+      return;
+    }
+
     if (
       !window.confirm(
         `Are you sure you want to remove the time interval "${slot.rangeLabel}" (${slot.value})?\n\nIf occupancy records exist for this interval, it will be deactivated to preserve institutional historical reports.`
@@ -1335,7 +1354,10 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]/60 bg-white dark:bg-[#1C1814]">
-                    {filteredSlots.map((slot, index) => (
+                    {filteredSlots.map((slot, index) => {
+                      const isNewestRemovable = slot.value === latestRemovableSlotKey;
+                      const isBusy = deletingSlotKey !== null;
+                      return (
                       <tr
                         key={slot.value}
                         className="hover:bg-[#FAF5EE]/70 dark:hover:bg-[#25201A] transition-colors"
@@ -1400,10 +1422,18 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                             </button>
                             <button
                               type="button"
-                              disabled={deletingSlotKey === slot.value}
+                              disabled={!isNewestRemovable || isBusy}
                               onClick={() => handleDeleteSlot(slot)}
-                              className="px-2.5 py-1 rounded-lg border border-[#E8BDBD] dark:border-[#6B2A2A] bg-[#FDF3F3] dark:bg-[#331717] hover:bg-[#A83232] hover:text-white text-[#A83232] dark:text-[#F5A3A3] font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-40"
-                              title={`Remove ${slot.rangeLabel}`}
+                              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition ${
+                                isNewestRemovable && !isBusy
+                                  ? 'border-[#E8BDBD] dark:border-[#6B2A2A] bg-[#FDF3F3] dark:bg-[#331717] hover:bg-[#A83232] hover:text-white text-[#A83232] dark:text-[#F5A3A3] cursor-pointer'
+                                  : 'border-[#E6D7C3] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#25201A] text-[#A89F91] dark:text-[#6E665E] opacity-50 cursor-not-allowed'
+                              }`}
+                              title={
+                                isNewestRemovable
+                                  ? `Remove ${slot.rangeLabel}`
+                                  : 'Intervals can only be removed one at a time, from newest to oldest'
+                              }
                             >
                               <Trash2 className="w-3 h-3" />
                               <span>Remove</span>
@@ -1411,7 +1441,8 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               </div>
