@@ -101,6 +101,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   const foodRef = useRef<GridPoint>(food);
   const scoreRef = useRef<number>(0);
   const highScoreRef = useRef<number>(highScore);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const loadLeaderboard = useCallback(async () => {
     setLoadingLeaderboard(true);
@@ -293,25 +294,51 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
     }
   };
 
+  const handleBoardTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleBoardTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchStartRef.current || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - touchStartRef.current.x;
+    const dy = t.clientY - touchStartRef.current.y;
+    const threshold = 18;
+    if (Math.abs(dx) < threshold && Math.abs(dy) < threshold) return;
+
+    if (Math.abs(dx) > Math.abs(dy)) {
+      queueDirection(dx > 0 ? 'RIGHT' : 'LEFT');
+    } else {
+      queueDirection(dy > 0 ? 'DOWN' : 'UP');
+    }
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleBoardTouchEnd = () => {
+    touchStartRef.current = null;
+  };
+
   if (!isOpen || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] bg-[#332F2B]/70 dark:bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4 animate-literary-fade"
+      className="fixed inset-0 z-[9999] bg-[#332F2B]/70 dark:bg-black/80 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 overscroll-contain animate-literary-fade"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[480px] bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-[480px] bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="Worm Snake Game"
       >
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#B8E638] via-[#6DAE11] to-[#A83232]" />
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#B8E638] via-[#6DAE11] to-[#A83232] shrink-0" />
 
         {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2 bg-[#FAF5EE]/80 dark:bg-[#241E18]">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2 bg-[#FAF5EE]/80 dark:bg-[#241E18] shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-[#F1F5EE] dark:bg-[#1A2616] border border-[#71865A]/40 flex items-center justify-center shrink-0">
               <svg width="18" height="12" viewBox="0 0 24 14" fill="none">
                 <circle cx="4.5" cy="7.5" r="2.8" fill="#B8E638" />
@@ -323,21 +350,21 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
               </svg>
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-snug">
+              <h3 className="text-xs sm:text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-snug">
                 Library Worm — Snake Game
               </h3>
-              <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] leading-snug mt-0.5">
+              <p className="text-[10px] sm:text-[11px] text-[#6E665E] dark:text-[#A6998C] leading-snug mt-0.5">
                 {showLeaderboard
                   ? 'Student Assistants ranked by highest score'
                   : 'Eat snacks to grow longer. Avoid walls & yourself!'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleToggleLeaderboard}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 border cursor-pointer transition shadow-2xs ${
+              className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 sm:gap-1.5 border cursor-pointer transition shadow-2xs ${
                 showLeaderboard
                   ? 'bg-[#A83232] text-white border-[#A83232]'
                   : 'bg-[#FEF9EC] dark:bg-[#2A2212] text-[#7D5B06] dark:text-[#F5D075] border-[#E7B84B]/60 hover:bg-[#F5EBDD]'
@@ -358,29 +385,31 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
           </div>
         </div>
 
-        {/* Scores Bar */}
-        <div className="px-4 sm:px-5 pt-3.5 pb-2 grid grid-cols-2 gap-2.5">
-          <div className="px-3 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#6E665E] dark:text-[#A6998C] uppercase tracking-wider">
-              Current Score
-            </span>
-            <span className="text-base font-stat font-extrabold text-[#332F2B] dark:text-[#FFFFFF]">
-              {score}
-            </span>
+        {/* Scrollable Body */}
+        <div className="overflow-y-auto overscroll-contain flex-1">
+          {/* Scores Bar */}
+          <div className="px-3.5 sm:px-5 pt-2.5 sm:pt-3.5 pb-1.5 sm:pb-2 grid grid-cols-2 gap-2 sm:gap-2.5">
+            <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-1.5">
+              <span className="text-[10px] sm:text-[11px] font-semibold text-[#6E665E] dark:text-[#A6998C] uppercase tracking-wider">
+                Current
+              </span>
+              <span className="text-sm sm:text-base font-stat font-extrabold text-[#332F2B] dark:text-[#FFFFFF]">
+                {score}
+              </span>
+            </div>
+
+            <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-[#FEF9EC] dark:bg-[#2A2212] border border-[#E7B84B]/50 flex items-center justify-between gap-1.5">
+              <span className="text-[10px] sm:text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075] uppercase tracking-wider flex items-center gap-1">
+                <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#E7B84B] shrink-0" />
+                <span>Highest</span>
+              </span>
+              <span className="text-sm sm:text-base font-stat font-extrabold text-[#7D5B06] dark:text-[#F5D075]">
+                {highScore}
+              </span>
+            </div>
           </div>
 
-          <div className="px-3 py-2 rounded-xl bg-[#FEF9EC] dark:bg-[#2A2212] border border-[#E7B84B]/50 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075] uppercase tracking-wider flex items-center gap-1">
-              <Trophy className="w-3.5 h-3.5 text-[#E7B84B]" />
-              Highest Score
-            </span>
-            <span className="text-base font-stat font-extrabold text-[#7D5B06] dark:text-[#F5D075]">
-              {highScore}
-            </span>
-          </div>
-        </div>
-
-        {showLeaderboard ? (
+          {showLeaderboard ? (
           /* ================================================================
              STUDENT ASSISTANTS LEADERBOARD VIEW
           ================================================================ */
@@ -489,9 +518,14 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
              PLAYABLE SNAKE GAME BOARD VIEW
           ================================================================ */
           <>
-            {/* Game Board */}
-            <div className="px-4 sm:px-5 py-2 flex flex-col items-center">
-              <div className="relative w-full max-w-[330px] aspect-square rounded-2xl bg-[#F7F1E7] dark:bg-[#14110E] border-2 border-[#D6C3A9] dark:border-[#3D3329] shadow-inner overflow-hidden">
+            {/* Game Board (supports Touch Swipe & Keyboard) */}
+            <div className="px-3.5 sm:px-5 py-1.5 sm:py-2 flex flex-col items-center">
+              <div
+                onTouchStart={handleBoardTouchStart}
+                onTouchMove={handleBoardTouchMove}
+                onTouchEnd={handleBoardTouchEnd}
+                className="relative w-full max-w-[min(80vw,300px)] sm:max-w-[330px] aspect-square rounded-2xl bg-[#F7F1E7] dark:bg-[#14110E] border-2 border-[#D6C3A9] dark:border-[#3D3329] shadow-inner overflow-hidden touch-none select-none"
+              >
                 {/* Subtle academic grid */}
                 <div
                   className="w-full h-full grid"
@@ -574,8 +608,9 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                         <p className="text-sm font-heading font-bold text-white mb-1">
                           Ready to Play!
                         </p>
-                        <p className="text-[11px] text-[#E6D7C3] mb-3.5 max-w-[220px]">
-                          Use <strong>W A S D</strong> or <strong>Arrow Keys</strong> to steer.
+                        <p className="text-[11px] text-[#E6D7C3] mb-3.5 max-w-[230px]">
+                          <span className="sm:hidden">Swipe on board or tap arrows to steer.</span>
+                          <span className="hidden sm:inline">Use <strong>W A S D</strong> or <strong>Arrow Keys</strong> to steer.</span>
                         </p>
                         <button
                           type="button"
@@ -633,21 +668,24 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
               </div>
             </div>
 
-            {/* Footer Controls + Touch D-Pad */}
-            <div className="px-4 sm:px-5 pt-2 pb-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] mt-1">
-              <div className="text-[11px] text-[#6E665E] dark:text-[#A6998C] space-y-1 text-center sm:text-left">
-                <div>
+            {/* Footer Controls + Ergonomic Touch D-Pad */}
+            <div className="px-3.5 sm:px-5 pt-2.5 pb-4 flex flex-col-reverse sm:flex-row items-center justify-between gap-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] mt-1">
+              <div className="w-full sm:w-auto text-[11px] text-[#6E665E] dark:text-[#A6998C] space-y-1.5 text-center sm:text-left">
+                <div className="hidden sm:block">
                   Controls: <strong className="text-[#332F2B] dark:text-[#F0E8DE]">W A S D</strong> or{' '}
                   <strong className="text-[#332F2B] dark:text-[#F0E8DE]">Arrow Keys</strong>
                 </div>
-                <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">
+                <div className="sm:hidden text-[10px]">
+                  Tip: Swipe directly on the board or use arrows above
+                </div>
+                <div className="flex items-center justify-center sm:justify-start gap-2">
                   {status === 'playing' ? (
                     <button
                       type="button"
                       onClick={() => setStatus('paused')}
-                      className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#25201A] hover:bg-[#EFE6D8] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                      className="flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#25201A] hover:bg-[#EFE6D8] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition touch-manipulation"
                     >
-                      <Pause className="w-3 h-3" />
+                      <Pause className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       <span>Pause</span>
                     </button>
                   ) : (
@@ -656,63 +694,76 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                       onClick={() =>
                         status === 'gameover' ? resetGame(true) : setStatus('playing')
                       }
-                      className="px-2.5 py-1 rounded-lg bg-[#6DAE11] hover:bg-[#5B940D] text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                      className="flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg bg-[#6DAE11] hover:bg-[#5B940D] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition touch-manipulation"
                     >
-                      <Play className="w-3 h-3 fill-current" />
+                      <Play className="w-3.5 h-3.5 sm:w-3 sm:h-3 fill-current" />
                       <span>{status === 'paused' ? 'Resume' : 'Play'}</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => resetGame(true)}
-                    className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-white dark:bg-[#201B17] hover:bg-[#FAF5EE] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                    className="flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-white dark:bg-[#201B17] hover:bg-[#FAF5EE] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition touch-manipulation"
                   >
-                    <RotateCcw className="w-3 h-3" />
+                    <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>Restart</span>
                   </button>
                 </div>
               </div>
 
-              {/* Touch-friendly D-Pad */}
-              <div className="grid grid-cols-3 gap-1 w-[108px] shrink-0">
+              {/* Touch-friendly D-Pad (large tap targets on mobile, compact on desktop) */}
+              <div className="grid grid-cols-3 gap-2 sm:gap-1 w-[176px] sm:w-[116px] shrink-0 select-none touch-manipulation">
                 <div />
                 <button
                   type="button"
-                  onClick={() => queueDirection('UP')}
-                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    queueDirection('UP');
+                  }}
+                  className="h-11 sm:h-8 rounded-xl sm:rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:bg-[#E7B84B]/30 active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer shadow-2xs touch-manipulation"
                   aria-label="Move Up"
                 >
-                  <ArrowUp className="w-3.5 h-3.5" />
+                  <ArrowUp className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                 </button>
                 <div />
                 <button
                   type="button"
-                  onClick={() => queueDirection('LEFT')}
-                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    queueDirection('LEFT');
+                  }}
+                  className="h-11 sm:h-8 rounded-xl sm:rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:bg-[#E7B84B]/30 active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer shadow-2xs touch-manipulation"
                   aria-label="Move Left"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <ArrowLeft className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => queueDirection('DOWN')}
-                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    queueDirection('DOWN');
+                  }}
+                  className="h-11 sm:h-8 rounded-xl sm:rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:bg-[#E7B84B]/30 active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer shadow-2xs touch-manipulation"
                   aria-label="Move Down"
                 >
-                  <ArrowDown className="w-3.5 h-3.5" />
+                  <ArrowDown className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => queueDirection('RIGHT')}
-                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    queueDirection('RIGHT');
+                  }}
+                  className="h-11 sm:h-8 rounded-xl sm:rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:bg-[#E7B84B]/30 active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer shadow-2xs touch-manipulation"
                   aria-label="Move Right"
                 >
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                 </button>
               </div>
             </div>
           </>
         )}
+        </div>
       </div>
     </div>,
     document.body

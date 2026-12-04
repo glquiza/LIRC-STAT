@@ -2433,7 +2433,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     onClick={() => setShowSnakeGameModal(true)}
                     title="Click to play Worm Snake Game"
                     aria-label="Play Worm Snake Game"
-                    className="pointer-events-auto cursor-pointer absolute top-1/2 transition-all duration-1000 z-10 hover:scale-110 focus:outline-none"
+                    className="pointer-events-auto cursor-pointer absolute top-1/2 py-2.5 transition-all duration-1000 z-10 hover:scale-110 focus:outline-none touch-manipulation"
                     style={{
                       left: `clamp(16px, ${intervalCountdown.progressPercent}%, calc(100% - 4px))`,
                       transform: 'translate(calc(-100% + 5px), -50%)',
