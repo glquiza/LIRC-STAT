@@ -2398,7 +2398,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   <span className="font-medium">Progress</span>
                   <span className="font-bold text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.progressPercent}%</span>
                 </div>
-                <div className="relative w-full h-2.5">
+                <div className="relative w-full h-2.5 pr-1">
                   <div className="w-full h-full rounded-full bg-[#EFE6D8] dark:bg-[#2C241E] overflow-hidden p-0.5">
                     <div
                       className={`h-full rounded-full transition-all duration-1000 ${
@@ -2411,11 +2411,25 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                       style={{ width: `${intervalCountdown.progressPercent}%` }}
                     />
                   </div>
-                  {/* Animated crawling worm tip riding along the end of the progress bar */}
+                  {/* Small cave background opening at the right end of the bar */}
+                  <div
+                    className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-[5]"
+                    aria-hidden="true"
+                  >
+                    <svg width="24" height="18" viewBox="0 0 24 18" fill="none" className="overflow-visible">
+                      {/* Dark cozy cave interior facing left */}
+                      <path
+                        d="M7 15 C6 9 8.5 4.5 14 4.5 C19.5 4.5 22 9 21 15 Z"
+                        fill="#2A211B"
+                      />
+                      <ellipse cx="11.5" cy="11.5" rx="4.8" ry="4.2" fill="#17110D" />
+                    </svg>
+                  </div>
+                  {/* Animated crawling worm tip heading into the cave */}
                   <div
                     className="pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 worm-tip-crawl"
                     style={{
-                      left: `clamp(10px, ${intervalCountdown.progressPercent}%, calc(100% - 8px))`,
+                      left: `clamp(10px, ${intervalCountdown.progressPercent}%, calc(100% - 10px))`,
                     }}
                     aria-hidden="true"
                   >
@@ -2482,6 +2496,39 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
                         <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
                       </g>
+                    </svg>
+                  </div>
+                  {/* Front stone cave shell & moss cap so the worm crawls inside the opening */}
+                  <div
+                    className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-20"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      width="24"
+                      height="18"
+                      viewBox="0 0 24 18"
+                      fill="none"
+                      className="overflow-visible drop-shadow-[0_1px_1px_rgba(51,47,43,0.2)]"
+                    >
+                      {/* Rocky cave hood leaving left entrance open */}
+                      <path
+                        d="M5.5 14.5 C6.5 7 9.8 2.5 15 2.5 C20.4 2.5 23 7.5 22.8 14.5 C22.7 15.6 21.8 16 20.6 16 L16.2 16 C17.8 14.4 18.2 10.2 15.6 8.2 C13.2 6.4 9.5 8 7.5 11.4 C6.8 12.6 6.2 13.7 5.5 14.5 Z"
+                        fill="#8C7A66"
+                        stroke="#5C4E40"
+                        strokeWidth="0.9"
+                        strokeLinejoin="round"
+                      />
+                      {/* Stone highlight & small sage moss cap */}
+                      <path
+                        d="M10.5 4.2 C12.5 3.1 16 3.1 18.2 4.3"
+                        stroke="#B8A690"
+                        strokeWidth="1.1"
+                        strokeLinecap="round"
+                      />
+                      <path
+                        d="M12.5 2.8 C14 1.6 16.5 1.8 17.8 3 C16.3 3.4 14.2 3.3 12.5 2.8 Z"
+                        fill="#71865A"
+                      />
                     </svg>
                   </div>
                 </div>
