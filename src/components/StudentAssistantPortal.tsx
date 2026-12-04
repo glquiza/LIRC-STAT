@@ -32,13 +32,21 @@ import { supabase } from '../lib/supabase';
 import { gsapFadeIn, gsapStaggerIn, gsapPopIn, gsapButtonPress } from '../utils/animations';
 import {
   ActivityLog,
-  LIBRARY_TIME_SLOTS,
   LibraryArea,
   MonitoringSession,
   OccupancyRecord,
   ServerClock,
+  TimeSlotDefinition,
   UserProfile,
 } from '../types/lirc';
+import {
+  fetchTimeSlots,
+  getOperatingHoursWindow,
+  getSlotEndTime24,
+  getTimeSlotsFromCache,
+  parseTime24ToMinutes,
+  subscribeToTimeSlotChanges,
+} from '../utils/timeSlots';
 import {
   encodeRecordNotesWithFaculty,
   formatShortDate,
@@ -358,6 +366,24 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     };
   }, [syncServerClock]);
 
+  const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchTimeSlots(supabase).then((fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    const unsub = subscribeToTimeSlotChanges(supabase, (fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const operatingWindow = useMemo(() => getOperatingHoursWindow(timeSlots), [timeSlots]);
+
   const syncedDisplayTime = useMemo(() => {
     const dt = new Date(nowTick + liveTimeOffsetMs);
     return dt.toLocaleTimeString('en-US', {
@@ -384,34 +410,55 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const second = Number(manilaParts.find((p) => p.type === 'second')?.value ?? dt.getSeconds());
 
     const totalMinutes = hour * 60 + minute;
-    const isOperatingHours = totalMinutes >= 480 && totalMinutes < 1080; // 8:00 AM to 5:59 PM (closes at exact 6:00 PM)
-    const hasAnyIntervalCompleted = totalMinutes >= 510; // 8:30 AM or later
+    const sortedSlots = [...timeSlots].sort((a, b) => a.value.localeCompare(b.value));
+    const isOperatingHours =
+      totalMinutes >= operatingWindow.startMinutes && totalMinutes < operatingWindow.endMinutes;
+    const hasAnyIntervalCompleted = totalMinutes >= operatingWindow.firstSlotEndMinutes;
 
-    // Underway interval (currently running, e.g. 08:00 from 8:00 to 8:29 AM)
-    const underwayMins = totalMinutes < 480
-      ? 480
-      : Math.min(1050, Math.floor(totalMinutes / 30) * 30);
-    const underwaySlot = `${String(Math.floor(underwayMins / 60)).padStart(2, '0')}:${String(underwayMins % 60).padStart(2, '0')}`;
+    // Find slot currently underway using active configured slots
+    const activeSlotObj = sortedSlots.find((s) => {
+      const sStart = parseTime24ToMinutes(s.value);
+      const sEnd = parseTime24ToMinutes(getSlotEndTime24(s));
+      return totalMinutes >= sStart && totalMinutes < sEnd;
+    });
+    const underwaySlot = activeSlotObj
+      ? activeSlotObj.value
+      : totalMinutes < operatingWindow.startMinutes
+      ? operatingWindow.startTime
+      : sortedSlots[sortedSlots.length - 1]?.value || operatingWindow.startTime;
 
-    // Latest completed interval (the one that concluded and unlocked, e.g. 08:00 at 8:30 AM)
-    const latestCompletedSlot = hasAnyIntervalCompleted ? getLatestCompletedSlot(totalMinutes) : null;
+    // Latest completed interval (the one that concluded and unlocked)
+    const latestCompletedSlot = hasAnyIntervalCompleted
+      ? getLatestCompletedSlot(totalMinutes, sortedSlots)
+      : null;
 
-    const secondsIntoInterval = (minute % 30) * 60 + second;
-    const secondsRemaining = 1800 - secondsIntoInterval;
+    let totalSpanSecs = 1800;
+    let secondsIntoInterval = (minute % 30) * 60 + second;
+    let secondsRemaining = 1800 - secondsIntoInterval;
+    let nextBoundaryMins = (Math.floor(totalMinutes / 30) + 1) * 30;
+
+    if (activeSlotObj) {
+      const sStart = parseTime24ToMinutes(activeSlotObj.value);
+      const sEnd = parseTime24ToMinutes(getSlotEndTime24(activeSlotObj));
+      totalSpanSecs = Math.max(60, (sEnd - sStart) * 60);
+      secondsIntoInterval = Math.max(0, (totalMinutes - sStart) * 60 + second);
+      secondsRemaining = Math.max(0, totalSpanSecs - secondsIntoInterval);
+      nextBoundaryMins = sEnd;
+    }
+
     const minsLeft = Math.floor(secondsRemaining / 60);
     const secsLeft = secondsRemaining % 60;
-    const progressPercent = Math.min(100, Math.max(0, Math.round((secondsIntoInterval / 1800) * 100)));
+    const progressPercent = Math.min(100, Math.max(0, Math.round((secondsIntoInterval / totalSpanSecs) * 100)));
 
     // Next completion boundary time
-    const nextBoundaryMins = (Math.floor(totalMinutes / 30) + 1) * 30;
-    const bH = Math.floor(nextBoundaryMins / 60);
+    const bH = Math.floor(nextBoundaryMins / 60) % 24;
     const bM = nextBoundaryMins % 60;
     const bAmpm = bH >= 12 ? 'PM' : 'AM';
     const bH12 = bH % 12 || 12;
     const nextUnlockTimeFormatted = `${bH12}:${String(bM).padStart(2, '0')} ${bAmpm}`;
 
     const isDueSoon = isOperatingHours && minsLeft < 5;
-    const isFreshSlot = isOperatingHours && minsLeft >= 25;
+    const isFreshSlot = isOperatingHours && minsLeft >= Math.max(5, Math.floor(totalSpanSecs / 60) - 5);
 
     const slotMin = minute < 30 ? '00' : '30';
     const currentSlotKey = `${hour < 10 ? '0' : ''}${hour}:${slotMin}`;
@@ -435,7 +482,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       currentSlotKey,
       formattedTimeRemaining: `${minsLeft}m ${secsLeft < 10 ? '0' : ''}${secsLeft}s`,
     };
-  }, [nowTick, liveTimeOffsetMs]);
+  }, [nowTick, liveTimeOffsetMs, timeSlots, operatingWindow]);
 
 
   const todayDate = serverClock?.record_date || getTodayPHT();
@@ -742,13 +789,15 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         todayDate,
         todayDate,
         serverClock?.completed_slot || intervalCountdown.latestCompletedSlot || null,
-        intervalCountdown.isOperatingHours
+        intervalCountdown.isOperatingHours,
+        timeSlots
       ),
     [
       todayDate,
       serverClock?.completed_slot,
       intervalCountdown.latestCompletedSlot,
       intervalCountdown.isOperatingHours,
+      timeSlots,
     ]
   );
 
@@ -766,23 +815,23 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   useEffect(() => {
     if (!activeArea) return;
-    const firstOpen = LIBRARY_TIME_SLOTS.find(
+    const firstOpen = timeSlots.find(
       (s) => !todayLookup.byAreaSlot.has(`${activeArea.id}|${s.value}`)
     );
-    setFallbackSlot(firstOpen ? firstOpen.value : '17:30');
-  }, [activeArea, todayLookup]);
+    setFallbackSlot(firstOpen ? firstOpen.value : timeSlots[timeSlots.length - 1]?.value || '17:30');
+  }, [activeArea, todayLookup, timeSlots]);
 
   const todayMissingList = useMemo(() => {
     const missing: Array<{ area: LibraryArea; slot: string; slotLabel: string }> = [];
     for (const area of sortedAreas) {
       for (const slot of expectedTodaySlots) {
         if (!todayLookup.byAreaSlot.has(`${area.id}|${slot}`)) {
-          missing.push({ area, slot, slotLabel: formatSlotRangeLabel(slot) });
+          missing.push({ area, slot, slotLabel: formatSlotRangeLabel(slot, timeSlots) });
         }
       }
     }
     return missing;
-  }, [sortedAreas, expectedTodaySlots, todayLookup]);
+  }, [sortedAreas, expectedTodaySlots, todayLookup, timeSlots]);
 
   const myTodayCount = useMemo(
     () => todayRecords.filter((r) => r.recorded_by === profile.id).length,
@@ -1014,16 +1063,17 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   // Student Assistants can only enter headcount once the 30-minute interval has completed.
   const completedSlotsToday = useMemo(() => {
     if (!intervalCountdown.isOperatingHours) {
-      return LIBRARY_TIME_SLOTS.map((s) => s.value);
+      return timeSlots.map((s) => s.value);
     }
     if (!intervalCountdown.hasAnyIntervalCompleted) {
       return [];
     }
-    return getCompletedSlotsUpTo(intervalCountdown.latestCompletedSlot);
+    return getCompletedSlotsUpTo(intervalCountdown.latestCompletedSlot, timeSlots);
   }, [
     intervalCountdown.isOperatingHours,
     intervalCountdown.hasAnyIntervalCompleted,
     intervalCountdown.latestCompletedSlot,
+    timeSlots,
   ]);
 
   const areaRecordedCompletedSlots = useMemo(() => {
@@ -1053,7 +1103,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     if (
       selectedCompletedSlot &&
       (completedSlotsToday.includes(selectedCompletedSlot) ||
-        isSlotCompleted(selectedCompletedSlot, intervalCountdown.totalMinutes))
+        isSlotCompleted(selectedCompletedSlot, intervalCountdown.totalMinutes, timeSlots))
     ) {
       return selectedCompletedSlot;
     }
@@ -1062,7 +1112,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       return areaPendingCompletedSlots[areaPendingCompletedSlots.length - 1];
     }
     // If all completed slots are recorded, show the latest completed slot
-    return intervalCountdown.latestCompletedSlot || intervalCountdown.underwaySlot || '08:00';
+    return intervalCountdown.latestCompletedSlot || intervalCountdown.underwaySlot || operatingWindow.startTime;
   }, [
     intervalCountdown.isOperatingHours,
     intervalCountdown.hasAnyIntervalCompleted,
@@ -1073,6 +1123,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     selectedCompletedSlot,
     completedSlotsToday,
     areaPendingCompletedSlots,
+    timeSlots,
+    operatingWindow.startTime,
   ]);
 
   const existingRecordForTargetSlot = activeArea
@@ -1082,10 +1134,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   // Whether headcount entry is locked because the interval is currently underway
   const isSubmissionLocked = useMemo(() => {
     if (!intervalCountdown.isOperatingHours) return false;
-    // Before 8:30 AM: interval 8:00–8:30 AM is still running
+    // Before first interval completes: interval is still running
     if (!intervalCountdown.hasAnyIntervalCompleted) return true;
     // If the currently targeted slot has not concluded yet
-    if (!isSlotCompleted(effectiveTargetSlot, intervalCountdown.totalMinutes)) return true;
+    if (!isSlotCompleted(effectiveTargetSlot, intervalCountdown.totalMinutes, timeSlots)) return true;
     // If all completed intervals for this area are already recorded and none selected, lock until next interval completes
     if (!selectedCompletedSlot && areaPendingCompletedSlots.length === 0) return true;
     return false;
@@ -1096,6 +1148,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     effectiveTargetSlot,
     selectedCompletedSlot,
     areaPendingCompletedSlots.length,
+    timeSlots,
   ]);
 
   const handleSubmitOccupancy = async (e: React.FormEvent) => {
@@ -1968,7 +2021,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       onSignOut={onSignOut}
       clockDateLabel={formatShortDate(todayDate)}
       clockTimeLabel={syncedDisplayTime}
-      isOperatingHours={serverClock?.is_operating_hours}
+      isOperatingHours={intervalCountdown.isOperatingHours}
+      operatingWindowLabel={operatingWindow.windowLabel}
       notifications={notifications}
       searchValue={viewMode === 'history' ? historySearch : undefined}
       searchPlaceholder="Search area, time, note..."
@@ -3010,10 +3064,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-              {LIBRARY_TIME_SLOTS.map((slot) => {
+              {timeSlots.map((slot) => {
                 const rec = todayLookup.byAreaSlot.get(`${activeArea.id}|${slot.value}`);
                 const isUnderway = intervalCountdown.isOperatingHours && slot.value === intervalCountdown.underwaySlot;
-                const isCompleted = isSlotCompleted(slot.value, intervalCountdown.totalMinutes);
+                const isCompleted = isSlotCompleted(slot.value, intervalCountdown.totalMinutes, timeSlots);
                 const isPendingSubmission = !rec && isCompleted;
                 const isCurrent = slot.value === effectiveTargetSlot;
 
@@ -3027,9 +3081,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         setSelectedCompletedSlot(slot.value);
                         openMissingSlotModal(activeArea, slot.value, todayDate);
                       } else if (isUnderway) {
-                        showToast('error', `Interval ${slot.rangeLabel || slot.label} is currently underway. Headcount entry automatically unlocks at ${getSlotEndTimeLabel(slot.value)}.`);
+                        showToast('error', `Interval ${slot.rangeLabel || slot.label} is currently underway. Headcount entry automatically unlocks at ${getSlotEndTimeLabel(slot.value, timeSlots)}.`);
                       } else {
-                        showToast('error', `Upcoming interval. Headcounts can only be recorded once completed at ${getSlotEndTimeLabel(slot.value)}.`);
+                        showToast('error', `Upcoming interval. Headcounts can only be recorded once completed at ${getSlotEndTimeLabel(slot.value, timeSlots)}.`);
                       }
                     }}
                     className={`p-3 rounded-xl border text-xs transition flex flex-col justify-between gap-2 cursor-pointer ${
@@ -3046,7 +3100,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-stat font-semibold text-[#332F2B] dark:text-[#FFFFFF]">
-                        {formatSlotRangeLabel(slot.value)}
+                        {formatSlotRangeLabel(slot.value, timeSlots)}
                       </span>
                       {rec ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#71865A]" />
@@ -3088,7 +3142,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         </span>
                       ) : isUnderway ? (
                         <span className="font-stat text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075]">
-                          Unlocks {getSlotEndTimeLabel(slot.value)}
+                          Unlocks {getSlotEndTimeLabel(slot.value, timeSlots)}
                         </span>
                       ) : (
                         <span className="font-stat font-bold text-sm text-[#6E665E]">—</span>
@@ -3102,7 +3156,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                             openEditRecordModal(rec);
                           }}
                           className="px-2 py-1 rounded-lg bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] hover:bg-[#A83232] hover:border-[#A83232] hover:text-[#FFFFFF] text-[#332F2B] dark:text-[#F0E8DE] text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer shadow-2xs"
-                          title={`Edit ${formatSlotRangeLabel(slot.value)} occupancy count`}
+                          title={`Edit ${formatSlotRangeLabel(slot.value, timeSlots)} occupancy count`}
                         >
                           <Edit3 className="w-3 h-3" />
                           Edit Count
@@ -3116,7 +3170,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                             openMissingSlotModal(activeArea, slot.value, todayDate);
                           }}
                           className="px-2.5 py-1 rounded-md bg-[#A83232] hover:bg-[#8E2828] text-white text-[10px] font-semibold cursor-pointer shadow-2xs transition inline-flex items-center gap-1"
-                          title={`Log headcount for ${formatSlotRangeLabel(slot.value)}`}
+                          title={`Log headcount for ${formatSlotRangeLabel(slot.value, timeSlots)}`}
                         >
                           Log Now
                         </button>

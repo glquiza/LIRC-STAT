@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
+import { getOperatingHoursWindow, getTimeSlotsFromCache } from './timeSlots';
 
 export interface CalendarActivity {
   id: string;
@@ -498,38 +499,25 @@ export function getExcludedSlotsForDate(
   closedDaysOfWeek?: number[],
   hourClosures?: TemporaryHourClosure[]
 ): string[] {
+  const allActiveSlotValues = getTimeSlotsFromCache().map((s) => s.value);
+  const operatingBounds = getOperatingHoursWindow();
   const activeClosedDays = closedDaysOfWeek ?? getClosedDaysOfWeekFromCache();
   if (isDayOfWeekClosed(date, activeClosedDays)) {
-    // All 20 standard slots are excluded on temporarily closed weekdays
-    return [
-      '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-      '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-      '16:00', '16:30', '17:00', '17:30',
-    ];
+    return allActiveSlotValues;
   }
 
   const matching = activities.filter((a) => a.date === date);
   const wholeDay = matching.find((a) => a.isWholeDay);
   if (wholeDay) {
-    // All 20 standard slots are excluded
-    return [
-      '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-      '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-      '16:00', '16:30', '17:00', '17:30',
-    ];
+    return allActiveSlotValues;
   }
 
   const excluded = new Set<string>();
-  const ALL_SLOTS = [
-    '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
-    '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30',
-    '16:00', '16:30', '17:00', '17:30',
-  ];
 
   for (const act of matching) {
-    const s = act.startTime || '08:00';
-    const e = act.endTime || '18:00';
-    for (const slot of ALL_SLOTS) {
+    const s = act.startTime || operatingBounds.startTime;
+    const e = act.endTime || operatingBounds.endTime;
+    for (const slot of allActiveSlotValues) {
       if (slot >= s && slot < e) {
         excluded.add(slot);
       }
@@ -546,9 +534,9 @@ export function getExcludedSlotsForDate(
         if (!closure.isActive) continue;
         if (closure.dayOfWeek !== dow) continue;
         if (closure.effectiveDate && date < closure.effectiveDate) continue;
-        const s = closure.startTime || '08:00';
-        const e = closure.endTime || '18:00';
-        for (const slot of ALL_SLOTS) {
+        const s = closure.startTime || operatingBounds.startTime;
+        const e = closure.endTime || operatingBounds.endTime;
+        for (const slot of allActiveSlotValues) {
           if (slot >= s && slot < e) {
             excluded.add(slot);
           }

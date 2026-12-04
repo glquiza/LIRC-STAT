@@ -14,10 +14,17 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { UserProfile } from '../types/lirc';
+import { TimeSlotDefinition, UserProfile } from '../types/lirc';
 import { TopProgressBar } from './TopProgressBar';
 import { gsapPopIn } from '../utils/animations';
 import { ThemeToggle } from '../context/ThemeContext';
+import { supabase } from '../lib/supabase';
+import {
+  fetchTimeSlots,
+  getOperatingHoursWindow,
+  getTimeSlotsFromCache,
+  subscribeToTimeSlotChanges,
+} from '../utils/timeSlots';
 
 export interface NavItem {
   id: string;
@@ -49,6 +56,7 @@ interface AcademicLayoutProps {
   clockDateLabel: string;
   clockTimeLabel: string;
   isOperatingHours?: boolean;
+  operatingWindowLabel?: string;
   notifications?: NotificationItem[];
   searchValue?: string;
   searchPlaceholder?: string;
@@ -71,6 +79,7 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
   clockDateLabel,
   clockTimeLabel,
   isOperatingHours = false,
+  operatingWindowLabel,
   notifications = [],
   searchValue,
   searchPlaceholder = 'Search records...',
@@ -94,6 +103,24 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
   });
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchTimeSlots(supabase).then((fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    const unsub = subscribeToTimeSlotChanges(supabase, (fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const resolvedOperatingWindowLabel =
+    operatingWindowLabel || getOperatingHoursWindow(timeSlots).windowLabel;
 
   useEffect(() => {
     const handleResize = () => {
@@ -431,7 +458,7 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
                 {clockTimeLabel}
               </div>
               <div className="text-[11px] text-[#6E665E] dark:text-[#C5B7A8]">
-                {clockDateLabel} · 8:00 AM – 6:00 PM
+                {clockDateLabel} · {resolvedOperatingWindowLabel}
               </div>
             </div>
           )}

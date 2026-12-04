@@ -29,12 +29,17 @@ import { supabase } from '../lib/supabase';
 import {
   ActivityActionType,
   ActivityLog,
-  LIBRARY_TIME_SLOTS,
   LibraryArea,
   MissingIntervalItem,
   OccupancyRecord,
+  TimeSlotDefinition,
   UserProfile,
 } from '../types/lirc';
+import {
+  fetchTimeSlots,
+  getTimeSlotsFromCache,
+  subscribeToTimeSlotChanges,
+} from '../utils/timeSlots';
 import {
   computeStatisticalReport,
   encodeRecordNotesWithFaculty,
@@ -341,6 +346,22 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
     return map;
   }, [sortedAreas]);
 
+  const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchTimeSlots(supabase).then((fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    const unsub = subscribeToTimeSlotChanges(supabase, (fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
   // Records filters & pagination
   const [startDate, setStartDate] = useState<string>(() => {
     const d = new Date();
@@ -477,9 +498,10 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
       isOperatingHours,
       calendarActivities,
       closedDaysOfWeek,
+      timeSlots,
     });
     return computed.missingIntervals;
-  }, [areaFilter, sortedAreas, startDate, endDate, records, todayDate, currentSlot, isOperatingHours, calendarActivities, closedDaysOfWeek]);
+  }, [areaFilter, sortedAreas, startDate, endDate, records, todayDate, currentSlot, isOperatingHours, calendarActivities, closedDaysOfWeek, timeSlots]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1379,9 +1401,9 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                       onChange={(e) => setRecordBatchSlot(e.target.value)}
                       className="w-full h-10 px-3 rounded-xl bg-[#FFFFFF] dark:bg-[#151210] border border-[#E6D7C3] dark:border-[#3D342C] text-xs font-stat font-semibold focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
                     >
-                      {LIBRARY_TIME_SLOTS.map((slot) => (
+                      {timeSlots.map((slot) => (
                         <option key={slot.value} value={slot.value}>
-                          {formatSlotRangeLabel(slot.value)} ({slot.value})
+                          {formatSlotRangeLabel(slot.value, timeSlots)} ({slot.value})
                         </option>
                       ))}
                     </select>

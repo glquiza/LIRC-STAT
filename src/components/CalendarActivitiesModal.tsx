@@ -22,7 +22,13 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { UserProfile } from '../types/lirc';
+import { TimeSlotDefinition, UserProfile } from '../types/lirc';
+import {
+  fetchTimeSlots,
+  getOperatingHoursWindow,
+  getTimeSlotsFromCache,
+  subscribeToTimeSlotChanges,
+} from '../utils/timeSlots';
 import {
   CalendarActivity,
   DAY_OF_WEEK_NAMES,
@@ -245,6 +251,24 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
     }
   };
 
+  const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchTimeSlots(supabase).then((fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    const unsub = subscribeToTimeSlotChanges(supabase, (fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const operatingWindow = useMemo(() => getOperatingHoursWindow(timeSlots), [timeSlots]);
+
   // Generate the 35 or 42 grid cells for the huge calendar
   const calendarCells = useMemo(() => {
     const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
@@ -437,8 +461,8 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         description: description.trim(),
         date: formDate,
         isWholeDay,
-        startTime: isWholeDay ? '08:00' : startTime,
-        endTime: isWholeDay ? '18:00' : endTime,
+        startTime: isWholeDay ? operatingWindow.startTime : startTime,
+        endTime: isWholeDay ? operatingWindow.endTime : endTime,
         createdAt: existing?.createdAt || new Date().toISOString(),
         createdBy: existing?.createdBy || profile.full_name,
       };
@@ -1033,25 +1057,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                                   onChange={(e) => setStartTime(e.target.value)}
                                   className="w-full h-8 px-2 rounded-lg bg-[#FAF5EE] dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#42382F] text-xs font-stat text-[#332F2B] dark:text-[#F0E8DE]"
                                 >
-                                  <option value="08:00">8:00 AM</option>
-                                  <option value="08:30">8:30 AM</option>
-                                  <option value="09:00">9:00 AM</option>
-                                  <option value="09:30">9:30 AM</option>
-                                  <option value="10:00">10:00 AM</option>
-                                  <option value="10:30">10:30 AM</option>
-                                  <option value="11:00">11:00 AM</option>
-                                  <option value="11:30">11:30 AM</option>
-                                  <option value="12:00">12:00 PM</option>
-                                  <option value="12:30">12:30 PM</option>
-                                  <option value="13:00">1:00 PM</option>
-                                  <option value="13:30">1:30 PM</option>
-                                  <option value="14:00">2:00 PM</option>
-                                  <option value="14:30">2:30 PM</option>
-                                  <option value="15:00">3:00 PM</option>
-                                  <option value="15:30">3:30 PM</option>
-                                  <option value="16:00">4:00 PM</option>
-                                  <option value="16:30">4:30 PM</option>
-                                  <option value="17:00">5:00 PM</option>
+                                  {operatingWindow.boundaryOptions.slice(0, -1).map((opt) => (
+                                    <option key={`cal-start-${opt.value}`} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
                                 </select>
                               </div>
 
@@ -1064,25 +1074,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                                   onChange={(e) => setEndTime(e.target.value)}
                                   className="w-full h-8 px-2 rounded-lg bg-[#FAF5EE] dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#42382F] text-xs font-stat text-[#332F2B] dark:text-[#F0E8DE]"
                                 >
-                                  <option value="09:00">9:00 AM</option>
-                                  <option value="09:30">9:30 AM</option>
-                                  <option value="10:00">10:00 AM</option>
-                                  <option value="10:30">10:30 AM</option>
-                                  <option value="11:00">11:00 AM</option>
-                                  <option value="11:30">11:30 AM</option>
-                                  <option value="12:00">12:00 PM</option>
-                                  <option value="12:30">12:30 PM</option>
-                                  <option value="13:00">1:00 PM</option>
-                                  <option value="13:30">1:30 PM</option>
-                                  <option value="14:00">2:00 PM</option>
-                                  <option value="14:30">2:30 PM</option>
-                                  <option value="15:00">3:00 PM</option>
-                                  <option value="15:30">3:30 PM</option>
-                                  <option value="16:00">4:00 PM</option>
-                                  <option value="16:30">4:30 PM</option>
-                                  <option value="17:00">5:00 PM</option>
-                                  <option value="17:30">5:30 PM</option>
-                                  <option value="18:00">6:00 PM</option>
+                                  {operatingWindow.boundaryOptions.slice(1).map((opt) => (
+                                    <option key={`cal-end-${opt.value}`} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
                                 </select>
                               </div>
                             </div>

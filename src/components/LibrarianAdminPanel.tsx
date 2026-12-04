@@ -19,7 +19,14 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { LIBRARY_TIME_SLOTS, LibraryArea, StaffRole, UserProfile } from '../types/lirc';
+import { LibraryArea, StaffRole, TimeSlotDefinition, UserProfile } from '../types/lirc';
+import {
+  fetchTimeSlots,
+  formatTime12Hour,
+  getOperatingHoursWindow,
+  getTimeSlotsFromCache,
+  subscribeToTimeSlotChanges,
+} from '../utils/timeSlots';
 import { downloadJsonBackup } from '../utils/reportExporters';
 import {
   formatShortDate,
@@ -84,11 +91,18 @@ interface DraftDutyBlock {
   notes: string;
 }
 
-function getNextTimeSlotAfter(slotVal: string, steps = 3): string {
-  const idx = LIBRARY_TIME_SLOTS.findIndex((s) => s.value === slotVal);
-  if (idx === -1) return '12:00';
-  const targetIdx = Math.min(LIBRARY_TIME_SLOTS.length - 1, idx + steps);
-  return LIBRARY_TIME_SLOTS[targetIdx].value;
+function getNextTimeSlotAfter(
+  slotVal: string,
+  steps = 3,
+  activeSlots?: TimeSlotDefinition[]
+): string {
+  const slots = activeSlots && activeSlots.length > 0 ? activeSlots : getTimeSlotsFromCache();
+  const bounds = getOperatingHoursWindow(slots);
+  const boundaryValues = bounds.boundaryOptions.map((o) => o.value);
+  const idx = boundaryValues.indexOf(slotVal);
+  if (idx === -1) return bounds.endTime;
+  const targetIdx = Math.min(boundaryValues.length - 1, idx + steps);
+  return boundaryValues[targetIdx];
 }
 
 export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
@@ -102,6 +116,24 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
   initialDutyStudentId,
   onDutyScheduleModalClose,
 }) => {
+  const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchTimeSlots(supabase).then((fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    const unsub = subscribeToTimeSlotChanges(supabase, (fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const operatingWindow = useMemo(() => getOperatingHoursWindow(timeSlots), [timeSlots]);
+
   const sortedAreas = useMemo(
     () =>
       [...areas]
@@ -426,15 +458,18 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
     setDutyConflictError(null);
     setDraftBlocks((prev) => {
       const last = prev[prev.length - 1];
-      const nextStart = last ? last.endTime : '08:00';
-      const safeStart = nextStart >= '18:00' ? '16:00' : nextStart;
-      const nextEnd = getNextTimeSlotAfter(safeStart, 3);
+      const nextStart = last ? last.endTime : operatingWindow.startTime;
+      const safeStart =
+        nextStart >= operatingWindow.endTime
+          ? timeSlots[Math.max(0, timeSlots.length - 2)]?.value || operatingWindow.startTime
+          : nextStart;
+      const nextEnd = getNextTimeSlotAfter(safeStart, 3, timeSlots);
       return [
         ...prev,
         {
           tempId: `draft_${Date.now()}_${prev.length + 1}`,
           startTime: safeStart,
-          endTime: nextEnd > safeStart ? nextEnd : '18:00',
+          endTime: nextEnd > safeStart ? nextEnd : operatingWindow.endTime,
           areaId: defaultAreaId,
           notes: '',
         },
@@ -466,8 +501,8 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
         // If user changed startTime and it's >= current endTime, gently push this row's endTime
         // to maintain a valid interval for this row only, without modifying any other rows.
         if (patch.startTime && updated.endTime <= patch.startTime) {
-          const nextEnd = getNextTimeSlotAfter(patch.startTime, 2);
-          updated.endTime = nextEnd > patch.startTime ? nextEnd : '18:00';
+          const nextEnd = getNextTimeSlotAfter(patch.startTime, 2, timeSlots);
+          updated.endTime = nextEnd > patch.startTime ? nextEnd : operatingWindow.endTime;
         }
         return updated;
       });
@@ -1789,9 +1824,9 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
                                       }
                                       className="h-9 px-2.5 rounded-lg bg-white border border-[#D6C3A9] text-xs font-stat font-semibold text-[#332F2B] min-w-[125px]"
                                     >
-                                      {LIBRARY_TIME_SLOTS.map((slot) => (
+                                      {timeSlots.map((slot) => (
                                         <option key={slot.value} value={slot.value}>
-                                          {formatTimeSlotLabel(slot.value)}
+                                          {formatTime12Hour(slot.value)}
                                         </option>
                                       ))}
                                     </select>
@@ -1806,12 +1841,11 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
                                       }
                                       className="h-9 px-2.5 rounded-lg bg-white border border-[#D6C3A9] text-xs font-stat font-semibold text-[#332F2B] min-w-[125px]"
                                     >
-                                      {LIBRARY_TIME_SLOTS.slice(1).map((slot) => (
-                                        <option key={slot.value} value={slot.value}>
-                                          {formatTimeSlotLabel(slot.value)}
+                                      {operatingWindow.boundaryOptions.slice(1).map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                          {opt.label}
                                         </option>
                                       ))}
-                                      <option value="18:00">6:00 PM</option>
                                     </select>
                                   </td>
                                   <td className="py-2.5 px-3 whitespace-nowrap">

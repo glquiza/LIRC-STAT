@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -15,7 +15,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { LibraryArea, MonitoringSession, ServerClock, UserProfile } from '../types/lirc';
+import { supabase } from '../lib/supabase';
+import { LibraryArea, MonitoringSession, ServerClock, TimeSlotDefinition, UserProfile } from '../types/lirc';
+import {
+  fetchTimeSlots,
+  getOperatingHoursWindow,
+  getTimeSlotsFromCache,
+  parseTime24ToMinutes,
+  subscribeToTimeSlotChanges,
+} from '../utils/timeSlots';
 import {
   CIRCULATION_AREA_ID,
   DayGroup,
@@ -101,6 +109,23 @@ export const LibrarianAreaAssignments: React.FC<LibrarianAreaAssignmentsProps> =
 
   // Modal area view (opens when an area card is clicked)
   const [modalArea, setModalArea] = useState<LibraryArea | null>(null);
+  const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
+
+  useEffect(() => {
+    let mounted = true;
+    fetchTimeSlots(supabase).then((fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    const unsub = subscribeToTimeSlotChanges(supabase, (fresh) => {
+      if (mounted && fresh.length > 0) setTimeSlots(fresh);
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const operatingWindow = useMemo(() => getOperatingHoursWindow(timeSlots), [timeSlots]);
 
   // Determine current clock time
   const currentClockHHMM = useMemo(() => {
@@ -297,11 +322,20 @@ export const LibrarianAreaAssignments: React.FC<LibrarianAreaAssignmentsProps> =
     };
 
     const isSaturday = effectiveDayGroup === 'Saturday';
-    const shiftStartTime = '08:00';
-    const shiftEndTime = isSaturday ? '13:00' : '18:00';
-    const shiftWindowLabel = isSaturday ? '8:00 AM – 1:00 PM' : '8:00 AM – 6:00 PM';
-    const shiftWindowHours = isSaturday ? '5 hrs' : '10 hrs';
-    const shiftDurationHours = isSaturday ? 5 : 10;
+    const hasLateSaturdayShift = isSaturday && matchingSchedules.some((s) => s.endTime > '13:00');
+    const shiftStartTime = operatingWindow.startTime;
+    const shiftEndTime = isSaturday && !hasLateSaturdayShift ? '13:00' : operatingWindow.endTime;
+    const shiftWindowLabel =
+      isSaturday && !hasLateSaturdayShift
+        ? `${operatingWindow.startLabel} – 1:00 PM`
+        : operatingWindow.windowLabel;
+    const shiftDurationHours = Math.max(
+      1,
+      Math.round(
+        ((parseTime24ToMinutes(shiftEndTime) - parseTime24ToMinutes(shiftStartTime)) / 60) * 10
+      ) / 10
+    );
+    const shiftWindowHours = `${shiftDurationHours} hrs`;
 
     const dutyShiftStatus = resolveShiftStatus(allDuties);
 
@@ -630,7 +664,10 @@ export const LibrarianAreaAssignments: React.FC<LibrarianAreaAssignmentsProps> =
                   <div className="flex items-center gap-2 text-xs">
                     <Clock className="w-4 h-4 text-[#A83232]" />
                     <span className="font-semibold text-[#332F2B] dark:text-[#F0E8DE]">
-                      Full Day Duty: {effectiveDayGroup === 'Saturday' ? '8:00 AM – 1:00 PM' : '8:00 AM – 6:00 PM'}
+                      Full Day Duty:{' '}
+                      {effectiveDayGroup === 'Saturday'
+                        ? `${operatingWindow.startLabel} – 1:00 PM`
+                        : operatingWindow.windowLabel}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-xs">

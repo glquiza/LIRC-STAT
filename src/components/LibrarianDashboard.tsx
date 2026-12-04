@@ -44,7 +44,6 @@ import { ViolatorsLogbook } from './ViolatorsLogbook';
 import { getActiveViolationsCount, subscribeToViolations } from '../utils/violatorsLogbook';
 import {
   ComputedStatisticalReport,
-  LIBRARY_TIME_SLOTS,
   LibraryArea,
   MonitoringSession,
   OccupancyRecord,
@@ -111,6 +110,7 @@ import {
 } from '../utils/stationDutyTracking';
 import {
   fetchTimeSlots,
+  getOperatingHoursWindow,
   getTimeSlotsFromCache,
   subscribeToTimeSlotChanges,
 } from '../utils/timeSlots';
@@ -249,6 +249,22 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   }, [serverClock?.detected_slot, serverClock?.manila_timestamp]);
+
+  const operatingWindow = useMemo(() => getOperatingHoursWindow(timeSlots), [timeSlots]);
+
+  const liveIsOperatingHours = useMemo(() => {
+    const now = new Date();
+    const manilaParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Manila',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const h = Number(manilaParts.find((p) => p.type === 'hour')?.value ?? now.getHours());
+    const m = Number(manilaParts.find((p) => p.type === 'minute')?.value ?? now.getMinutes());
+    const totalMins = h * 60 + m;
+    return totalMins >= operatingWindow.startMinutes && totalMins < operatingWindow.endMinutes;
+  }, [operatingWindow.startMinutes, operatingWindow.endMinutes, serverClock]);
 
   const todayDayGroup = useMemo(() => getDayGroupForDate(todayDate) || 'Monday', [todayDate]);
 
@@ -418,16 +434,17 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           records: histRes.data as OccupancyRecord[],
           todayDate,
           currentSlot: serverClock?.detected_slot || null,
-          isOperatingHours: serverClock?.is_operating_hours || false,
+          isOperatingHours: liveIsOperatingHours,
           calendarActivities: calList,
           closedDaysOfWeek: closedList ?? closedDaysOfWeek,
           hourClosures: hoursList ?? temporaryHourClosures,
+          timeSlots,
         })
       );
     }
 
     setLoadingDaily(false);
-  }, [selectedDate, todayDate, sortedAreas, serverClock]);
+  }, [selectedDate, todayDate, sortedAreas, serverClock, liveIsOperatingHours, timeSlots]);
 
   const fetchSavedReports = useCallback(async () => {
     const { data } = await supabase
@@ -494,7 +511,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         records,
         todayDate,
         currentSlot: serverClock?.detected_slot || null,
-        isOperatingHours: serverClock?.is_operating_hours || false,
+        isOperatingHours: liveIsOperatingHours,
         calendarActivities,
         closedDaysOfWeek,
         hourClosures: temporaryHourClosures,
@@ -607,13 +624,13 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         records: dailyRecords,
         todayDate,
         currentSlot: serverClock?.detected_slot || null,
-        isOperatingHours: serverClock?.is_operating_hours || false,
+        isOperatingHours: liveIsOperatingHours,
         calendarActivities,
         closedDaysOfWeek,
         hourClosures: temporaryHourClosures,
         timeSlots,
       }),
-    [selectedDate, sortedAreas, dailyRecords, todayDate, serverClock, calendarActivities, closedDaysOfWeek, temporaryHourClosures, timeSlots]
+    [selectedDate, sortedAreas, dailyRecords, todayDate, serverClock, liveIsOperatingHours, calendarActivities, closedDaysOfWeek, temporaryHourClosures, timeSlots]
   );
 
   // GSAP: Animate KPI cards and Area cards on tab switch / data update
@@ -646,9 +663,10 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         selectedDate,
         todayDate,
         serverClock?.detected_slot || null,
-        serverClock?.is_operating_hours || false
+        liveIsOperatingHours,
+        timeSlots
       ),
-    [selectedDate, todayDate, serverClock]
+    [selectedDate, todayDate, serverClock, liveIsOperatingHours, timeSlots]
   );
 
   const logReportExport = async (
@@ -905,8 +923,9 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
       }}
       onSignOut={onSignOut}
       clockDateLabel={serverClock?.display_date || formatShortDate(todayDate)}
-      clockTimeLabel={serverClock?.display_time || '8:00 AM – 6:00 PM'}
-      isOperatingHours={serverClock?.is_operating_hours ?? true}
+      clockTimeLabel={serverClock?.display_time || operatingWindow.windowLabel}
+      isOperatingHours={liveIsOperatingHours}
+      operatingWindowLabel={operatingWindow.windowLabel}
       notifications={notifications}
       headerActions={dashboardHeaderActions}
     >
@@ -1388,7 +1407,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                   30-Minute Schedule Ledger — {formatShortDate(selectedDate)}
                 </h2>
                 <p className="text-xs text-[#6E665E]">
-                  8:00 AM to 6:00 PM across all six library collections
+                  {operatingWindow.startLabel} to {operatingWindow.endLabel} across all monitored library areas
                 </p>
               </div>
               <select
@@ -1428,7 +1447,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E6D7C3]/60 bg-white">
-                  {LIBRARY_TIME_SLOTS.map((slot) => {
+                  {timeSlots.map((slot) => {
                     const visibleAreas = sortedAreas.filter(
                       (a) => selectedAreaFilter === 'ALL' || a.id === selectedAreaFilter
                     );
@@ -1438,7 +1457,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                     return (
                       <tr key={slot.value} className="hover:bg-[#FAF5EE]/70 transition-colors">
                         <td className="py-2.5 px-4 font-stat font-semibold text-[#332F2B] whitespace-nowrap">
-                          {formatSlotRangeLabel(slot.value)}
+                          {formatSlotRangeLabel(slot.value, timeSlots)}
                         </td>
                         {visibleAreas.map((area) => {
                           const rec = dailySlotAreaMap.get(`${slot.value}|${area.id}`);
@@ -2303,7 +2322,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           areas={sortedAreas}
           todayDate={todayDate}
           currentSlot={serverClock?.detected_slot || null}
-          isOperatingHours={serverClock?.is_operating_hours || false}
+          isOperatingHours={liveIsOperatingHours}
           calendarActivities={calendarActivities}
           closedDaysOfWeek={closedDaysOfWeek}
           onNotify={showToast}
@@ -2364,6 +2383,8 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           timeSlots={timeSlots}
           onTimeSlotsUpdated={(freshSlots) => {
             setTimeSlots(freshSlots);
+            fetchOverviewData();
+            handleGenerateReport({ persistLog: false });
           }}
           temporaryHourClosures={temporaryHourClosures}
           onTemporaryHourClosuresUpdated={(updatedHours) => {

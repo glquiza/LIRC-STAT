@@ -6,6 +6,7 @@ import {
   MonthlyStatisticalRow,
 } from '../types/lirc';
 import { getLiteraryAreaColor } from '../utils/statistics';
+import { getOperatingHoursWindow } from '../utils/timeSlots';
 
 export const AreaComparisonChart: React.FC<{
   areaSummaries: AreaStatisticalSummary[];
@@ -80,6 +81,7 @@ export const HourlyOccupancyChart: React.FC<{
   peakHourLabel?: string | null;
 }> = ({ hourlyBreakdown, periodLabel, peakHourLabel }) => {
   const maxVal = Math.max(...hourlyBreakdown.map((h) => h.totalOccupancy), 1);
+  const windowLabel = getOperatingHoursWindow().windowLabel;
 
   return (
     <div className="literary-card p-6 flex flex-col justify-between">
@@ -87,7 +89,7 @@ export const HourlyOccupancyChart: React.FC<{
         <div className="flex flex-wrap items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
           <div>
             <h3 className="text-base font-heading font-bold text-[#332F2B]">
-              Hourly Occupancy (8:00 AM – 6:00 PM)
+              Hourly Occupancy ({windowLabel})
             </h3>
             <p className="text-xs text-[#6E665E] mt-0.5">{periodLabel}</p>
           </div>

@@ -25,6 +25,7 @@ import {
   getRecordFacultyCount,
 } from './statistics';
 import { renderAreaComparisonChart, renderHourlyOccupancyChart } from './chartRenderer';
+import { getOperatingHoursWindow } from './timeSlots';
 
 function sanitizeFileSlug(label: string): string {
   return label
@@ -128,8 +129,9 @@ export function exportStatisticalReportToExcel(
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Executive Summary');
 
   // Sheet 2: Hourly Occupancy Summary
+  const operatingRange = getOperatingHoursWindow().rangeLabelPlain;
   const hourlyRows: (string | number)[][] = [
-    [`HOURLY OCCUPANCY SUMMARY (8:00 AM - 6:00 PM) – ${report.periodLabel.toUpperCase()}`],
+    [`HOURLY OCCUPANCY SUMMARY (${operatingRange}) – ${report.periodLabel.toUpperCase()}`],
     [],
     ['Hour Bracket', ...areaHeaders, 'Faculty Total', 'Students Total', 'Avg per 30-Min Entry'],
   ];
@@ -228,7 +230,7 @@ export function exportStatisticalReportToExcel(
 
   // Sheet 5: 30-Minute Time-Slot Breakdown
   const slotRows: (string | number)[][] = [
-    [`30-MINUTE RECORDING INTERVALS (8:00 AM - 6:00 PM) – ${report.periodLabel.toUpperCase()}`],
+    [`30-MINUTE RECORDING INTERVALS (${operatingRange}) – ${report.periodLabel.toUpperCase()}`],
     [],
     ['Time Interval', 'Shift Period', ...areaHeaders, 'Faculty Total', 'Students Total', 'Daily Interval Avg'],
   ];
@@ -452,10 +454,11 @@ export function exportStatisticalReportToPDF(
     doc.addImage(hourlyChart.dataUrl, 'PNG', 56 + chartW, 56, chartW, chartH);
 
     // Table 3: Hourly Occupancy Summary right below charts
+    const operatingRange = getOperatingHoursWindow().rangeLabelPlain;
     const afterChartsY = 56 + chartH + 26;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    doc.text('3. Hourly Occupancy Summary (8:00 AM - 6:00 PM)', 40, afterChartsY);
+    doc.text(`3. Hourly Occupancy Summary (${operatingRange})`, 40, afterChartsY);
 
     autoTable(doc, {
       startY: afterChartsY + 8,
@@ -820,7 +823,7 @@ export async function exportStatisticalReportToWord(
       spacing: { before: 240, after: 100 },
       children: [
         new TextRun({
-          text: '3. Hourly Occupancy Summary (8:00 AM - 6:00 PM)',
+          text: `3. Hourly Occupancy Summary (${getOperatingHoursWindow().rangeLabelPlain})`,
           bold: true,
           size: 21,
           color: '0F172A',

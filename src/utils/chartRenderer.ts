@@ -1,5 +1,6 @@
 import { ComputedStatisticalReport } from '../types/lirc';
 import { getLiteraryAreaColor } from './statistics';
+import { getOperatingHoursWindow } from './timeSlots';
 
 export interface RenderedChartAsset {
   dataUrl: string;
@@ -138,9 +139,10 @@ export function renderHourlyOccupancyChart(
   ctx.fillRect(0, 0, width, 5);
 
   // Title
+  const windowLabel = getOperatingHoursWindow().windowLabel;
   ctx.fillStyle = '#332F2B';
   ctx.font = 'bold 20px Georgia, serif';
-  ctx.fillText('Hourly Student Occupancy Distribution (8:00 AM – 6:00 PM)', 28, 42);
+  ctx.fillText(`Hourly Student Occupancy Distribution (${windowLabel})`, 28, 42);
 
   ctx.fillStyle = '#6E665E';
   ctx.font = '14px sans-serif';

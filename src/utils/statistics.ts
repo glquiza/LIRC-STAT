@@ -2,9 +2,7 @@ import {
   AreaStatisticalSummary,
   ComputedStatisticalReport,
   DailyStatisticalRow,
-  HOURLY_BRACKETS,
   HourlyStatisticalRow,
-  LIBRARY_TIME_SLOTS,
   LibraryArea,
   MissingIntervalItem,
   MonthlyStatisticalRow,
@@ -13,7 +11,12 @@ import {
   SlotStatisticalRow,
   TimeSlotDefinition,
 } from '../types/lirc';
-import { getTimeSlotsFromCache } from './timeSlots';
+import {
+  buildHourlyBracketsFromSlots,
+  getSlotEndTime24,
+  getTimeSlotsFromCache,
+  parseTime24ToMinutes,
+} from './timeSlots';
 import {
   CalendarActivity,
   getClosedDaysOfWeekFromCache,
@@ -181,30 +184,47 @@ export function getTodayPHT(): string {
   return formatter.format(now);
 }
 
-export function getSlotEndMinutes(slot: string): number {
+export function getSlotEndMinutes(slot: string, customSlots?: TimeSlotDefinition[]): number {
+  const activeSlots = customSlots && customSlots.length > 0 ? customSlots : getTimeSlotsFromCache();
+  const found = activeSlots.find((s) => s.value === slot);
+  if (found) {
+    return parseTime24ToMinutes(getSlotEndTime24(found));
+  }
   const [h, m] = slot.split(':').map(Number);
   return (h || 0) * 60 + (m || 0) + 30;
 }
 
-export function getSlotEndTimeLabel(slot: string): string {
-  const endMins = getSlotEndMinutes(slot);
-  const h = Math.floor(endMins / 60);
+export function getSlotEndTimeLabel(slot: string, customSlots?: TimeSlotDefinition[]): string {
+  const endMins = getSlotEndMinutes(slot, customSlots);
+  const h = Math.floor(endMins / 60) % 24;
   const m = endMins % 60;
   const ampm = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 || 12;
   return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
-export function isSlotCompleted(slot: string, totalMinutes: number): boolean {
-  return totalMinutes >= getSlotEndMinutes(slot);
+export function isSlotCompleted(
+  slot: string,
+  totalMinutes: number,
+  customSlots?: TimeSlotDefinition[]
+): boolean {
+  return totalMinutes >= getSlotEndMinutes(slot, customSlots);
 }
 
-export function getLatestCompletedSlot(totalMinutes: number): string | null {
-  if (totalMinutes < 510) return null; // Before 8:30 AM: no operating interval has completed
-  const completedMins = Math.min(1050, (Math.floor(totalMinutes / 30) - 1) * 30);
-  const ch = Math.floor(completedMins / 60);
-  const cm = completedMins % 60;
-  return `${String(ch).padStart(2, '0')}:${String(cm).padStart(2, '0')}`;
+export function getLatestCompletedSlot(
+  totalMinutes: number,
+  customSlots?: TimeSlotDefinition[]
+): string | null {
+  const activeSlots = (customSlots && customSlots.length > 0 ? [...customSlots] : [...getTimeSlotsFromCache()]).sort((a, b) =>
+    a.value.localeCompare(b.value)
+  );
+  let latest: string | null = null;
+  for (const s of activeSlots) {
+    if (totalMinutes >= getSlotEndMinutes(s.value, activeSlots)) {
+      latest = s.value;
+    }
+  }
+  return latest;
 }
 
 export function getCompletedSlotsUpTo(
@@ -247,8 +267,8 @@ export function getExpectedSlotsForDate(
   const nowMin = Number(manilaParts.find((p) => p.type === 'minute')?.value ?? now.getMinutes());
   const nowTotal = nowHour * 60 + nowMin;
 
-  const firstSlotEnd = activeSlots.length > 0 ? getSlotEndMinutes(activeSlots[0].value) : 510;
-  const lastSlotEnd = activeSlots.length > 0 ? getSlotEndMinutes(activeSlots[activeSlots.length - 1].value) : 1080;
+  const firstSlotEnd = activeSlots.length > 0 ? getSlotEndMinutes(activeSlots[0].value, activeSlots) : 510;
+  const lastSlotEnd = activeSlots.length > 0 ? getSlotEndMinutes(activeSlots[activeSlots.length - 1].value, activeSlots) : 1080;
 
   // For today: check if any operating interval has concluded
   if (nowTotal < firstSlotEnd) {
@@ -263,13 +283,13 @@ export function getExpectedSlotsForDate(
   // During operating hours: only slots that have finished are expected
   let effectiveCompleted = currentSlotValue;
   if (effectiveCompleted) {
-    const endMins = getSlotEndMinutes(effectiveCompleted);
+    const endMins = getSlotEndMinutes(effectiveCompleted, activeSlots);
     // If the passed slot hasn't reached its conclusion time, use the latest completed slot
     if (nowTotal < endMins) {
-      effectiveCompleted = getLatestCompletedSlot(nowTotal);
+      effectiveCompleted = getLatestCompletedSlot(nowTotal, activeSlots);
     }
   } else {
-    effectiveCompleted = getLatestCompletedSlot(nowTotal);
+    effectiveCompleted = getLatestCompletedSlot(nowTotal, activeSlots);
   }
 
   if (!effectiveCompleted) return [];
@@ -516,7 +536,8 @@ export function computeStatisticalReport(params: {
     });
   }
 
-  // Hourly accumulators
+  // Hourly accumulators (built dynamically from active time slots)
+  const dynamicHourlyBrackets = buildHourlyBracketsFromSlots(activeSlots);
   const hourAccum = new Map<
     string,
     {
@@ -528,7 +549,7 @@ export function computeStatisticalReport(params: {
       entriesCount: number;
     }
   >();
-  for (const bracket of HOURLY_BRACKETS) {
+  for (const bracket of dynamicHourlyBrackets) {
     const areaTotals: Record<number, number> = {};
     const areaFacultyTotals: Record<number, number> = {};
     const areaCounts: Record<number, number> = {};
@@ -741,7 +762,7 @@ export function computeStatisticalReport(params: {
   });
 
   // Hourly breakdown finalized
-  const hourlyBreakdown: HourlyStatisticalRow[] = HOURLY_BRACKETS.map((b) => {
+  const hourlyBreakdown: HourlyStatisticalRow[] = dynamicHourlyBrackets.map((b) => {
     const acc = hourAccum.get(b.hourKey)!;
     const areaAverages: Record<number, number> = {};
     for (const area of sortedAreas) {

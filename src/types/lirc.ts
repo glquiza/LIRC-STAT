@@ -143,11 +143,12 @@ export interface SavedReport {
 
 export interface TimeSlotDefinition {
   value: string;      // '08:00'
+  endTime?: string;   // '08:30'
   label: string;      // '8:00 AM'
   rangeLabel: string; // '8:00 AM - 8:30 AM'
   hourKey: string;    // '08'
   hourLabel: string;  // '8:00 AM - 9:00 AM'
-  period: 'Morning' | 'Midday' | 'Afternoon' | 'Late Afternoon';
+  period: 'Morning' | 'Midday' | 'Afternoon' | 'Late Afternoon' | 'Evening';
 }
 
 export const LIBRARY_TIME_SLOTS: TimeSlotDefinition[] = [

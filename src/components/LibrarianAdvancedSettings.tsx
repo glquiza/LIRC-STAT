@@ -40,6 +40,7 @@ import {
   fetchTimeSlots,
   formatTime12Hour,
   formatTimeRange,
+  getOperatingHoursWindow,
   getTimeSlotsFromCache,
   saveTimeSlot,
   subscribeToTimeSlotChanges,
@@ -85,30 +86,6 @@ const ACADEMIC_PALETTE = [
   { name: 'Mahogany Red', hex: '#7C2D36' },
   { name: 'Classic Slate', hex: '#4A5568' },
   { name: 'Warm Amber', hex: '#B8860B' },
-];
-
-const TIME_OPTIONS = [
-  { value: '08:00', label: '8:00 AM' },
-  { value: '08:30', label: '8:30 AM' },
-  { value: '09:00', label: '9:00 AM' },
-  { value: '09:30', label: '9:30 AM' },
-  { value: '10:00', label: '10:00 AM' },
-  { value: '10:30', label: '10:30 AM' },
-  { value: '11:00', label: '11:00 AM' },
-  { value: '11:30', label: '11:30 AM' },
-  { value: '12:00', label: '12:00 PM' },
-  { value: '12:30', label: '12:30 PM' },
-  { value: '13:00', label: '1:00 PM' },
-  { value: '13:30', label: '1:30 PM' },
-  { value: '14:00', label: '2:00 PM' },
-  { value: '14:30', label: '2:30 PM' },
-  { value: '15:00', label: '3:00 PM' },
-  { value: '15:30', label: '3:30 PM' },
-  { value: '16:00', label: '4:00 PM' },
-  { value: '16:30', label: '4:30 PM' },
-  { value: '17:00', label: '5:00 PM' },
-  { value: '17:30', label: '5:30 PM' },
-  { value: '18:00', label: '6:00 PM' },
 ];
 
 const WEEKDAY_CHOICES = [
@@ -357,26 +334,32 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
     setSelectedEffectiveDate(`${y}-${m}-${d}`);
   };
 
+  // ---------------------------------------------------------------------------
+  // 2. TIME INTERVAL MANAGEMENT STATE
+  // ---------------------------------------------------------------------------
+  const [slotsList, setSlotsList] = useState<TimeSlotDefinition[]>(() =>
+    initialTimeSlots && initialTimeSlots.length > 0 ? initialTimeSlots : getTimeSlotsFromCache()
+  );
+  const dynamicTimeOptions = useMemo(
+    () => getOperatingHoursWindow(slotsList).boundaryOptions,
+    [slotsList]
+  );
+
   const handleStartTimeChange = (newStart: string) => {
     setHourClosureStartTime(newStart);
     if (newStart >= hourClosureEndTime) {
-      const [h, m] = newStart.split(':').map(Number);
-      const endH = h + 1;
-      const nextEnd =
-        endH <= 18
-          ? `${String(endH).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-          : '18:00';
-      setHourClosureEndTime(nextEnd > newStart ? nextEnd : '18:00');
+      const nextAfter = dynamicTimeOptions.find((o) => o.value > newStart);
+      const fallbackEnd = dynamicTimeOptions[dynamicTimeOptions.length - 1]?.value || '18:00';
+      setHourClosureEndTime(nextAfter ? nextAfter.value : fallbackEnd);
     }
   };
 
   const handleEndTimeChange = (newEnd: string) => {
     setHourClosureEndTime(newEnd);
     if (newEnd <= hourClosureStartTime) {
-      const [h, m] = newEnd.split(':').map(Number);
-      const startH = Math.max(8, h - 1);
-      const nextStart = `${String(startH).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-      setHourClosureStartTime(nextStart < newEnd ? nextStart : '08:00');
+      const prevOpts = dynamicTimeOptions.filter((o) => o.value < newEnd);
+      const prev = prevOpts[prevOpts.length - 1];
+      setHourClosureStartTime(prev ? prev.value : dynamicTimeOptions[0]?.value || '08:00');
     }
   };
 
@@ -394,8 +377,10 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
   };
 
   const affectedIntervals = useMemo(() => {
-    return TIME_OPTIONS.filter((t) => t.value >= hourClosureStartTime && t.value < hourClosureEndTime);
-  }, [hourClosureStartTime, hourClosureEndTime]);
+    return dynamicTimeOptions.filter(
+      (t) => t.value >= hourClosureStartTime && t.value < hourClosureEndTime
+    );
+  }, [dynamicTimeOptions, hourClosureStartTime, hourClosureEndTime]);
 
   const filteredHourClosures = useMemo(() => {
     if (!hourClosureSearch.trim()) return hourClosuresList;
@@ -411,12 +396,6 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
     );
   }, [hourClosuresList, hourClosureSearch]);
 
-  // ---------------------------------------------------------------------------
-  // 2. TIME INTERVAL MANAGEMENT STATE
-  // ---------------------------------------------------------------------------
-  const [slotsList, setSlotsList] = useState<TimeSlotDefinition[]>(() =>
-    initialTimeSlots && initialTimeSlots.length > 0 ? initialTimeSlots : getTimeSlotsFromCache()
-  );
   const [slotSearch, setSlotSearch] = useState<string>('');
 
   // Add / Edit Interval Modal
@@ -1973,7 +1952,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                     onChange={(e) => handleStartTimeChange(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] text-xs font-stat text-[#332F2B] dark:text-[#F0E8DE] focus:outline-hidden focus:border-[#A83232]"
                   >
-                    {TIME_OPTIONS.slice(0, -1).map((t) => (
+                    {dynamicTimeOptions.slice(0, -1).map((t) => (
                       <option key={`start-${t.value}`} value={t.value}>
                         {t.label} ({t.value})
                       </option>
@@ -1990,7 +1969,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                     onChange={(e) => handleEndTimeChange(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] text-xs font-stat text-[#332F2B] dark:text-[#F0E8DE] focus:outline-hidden focus:border-[#A83232]"
                   >
-                    {TIME_OPTIONS.slice(1).map((t) => (
+                    {dynamicTimeOptions.slice(1).map((t) => (
                       <option key={`end-${t.value}`} value={t.value}>
                         {t.label} ({t.value})
                       </option>
