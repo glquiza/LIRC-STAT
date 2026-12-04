@@ -78,6 +78,7 @@ import {
 } from '../utils/calendarActivities';
 import { CalendarActivitiesModal } from './CalendarActivitiesModal';
 import { ViolatorsLogbook } from './ViolatorsLogbook';
+import { WormSnakeGameModal } from './WormSnakeGameModal';
 import { getActiveViolationsCount, subscribeToViolations } from '../utils/violatorsLogbook';
 import {
   BAGGAGE_AREA_ID,
@@ -267,6 +268,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [fillReason, setFillReason] = useState<string>('Recorded missed interval');
   const [fillNotes, setFillNotes] = useState<string>('');
   const [savingFill, setSavingFill] = useState<boolean>(false);
+  const [showSnakeGameModal, setShowSnakeGameModal] = useState<boolean>(false);
 
   const openMissingSlotModal = (area: LibraryArea, slot: string, date?: string) => {
     setFillingSlot({ area, slot, date: date || todayDate });
@@ -2504,16 +2506,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                       <ellipse cx="11.5" cy="11.5" rx="4.8" ry="4.2" fill="#17110D" />
                     </svg>
                   </div>
-                  {/* Animated crawling worm tip that grows longer with each eaten food */}
-                  <div
-                    className={`pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 ${
+                  {/* Animated crawling worm tip that grows longer with each eaten food (click to play Snake) */}
+                  <button
+                    type="button"
+                    onClick={() => setShowSnakeGameModal(true)}
+                    title="Click to play Worm Snake Game"
+                    aria-label="Play Worm Snake Game"
+                    className={`pointer-events-auto cursor-pointer absolute top-1/2 transition-all duration-1000 z-10 hover:scale-110 focus:outline-none ${
                       isEatingFood ? 'worm-eating' : ''
                     }`}
                     style={{
                       left: `clamp(16px, ${pct}%, calc(100% - 4px))`,
                       transform: 'translate(calc(-100% + 5px), -50%)',
                     }}
-                    aria-hidden="true"
                   >
                     <svg
                       width={wormSvgWidth}
@@ -2559,7 +2564,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         </g>
                       </g>
                     </svg>
-                  </div>
+                  </button>
                   {/* Front stone cave shell & moss cap so the worm crawls inside the opening */}
                   <div
                     className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-20"
@@ -4569,6 +4574,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         closedDaysOfWeek={closedDaysOfWeek}
         onClosedDaysUpdated={(updated) => setClosedDaysOfWeek(updated)}
         todayDate={todayDate}
+      />
+
+      {/* Playable Worm Snake Game Easter-Egg Modal */}
+      <WormSnakeGameModal
+        isOpen={showSnakeGameModal}
+        onClose={() => setShowSnakeGameModal(false)}
       />
     </AcademicLayout>
   );
