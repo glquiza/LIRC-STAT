@@ -2513,39 +2513,21 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         cy="7.5"
                         r="3"
                         className="worm-seg-1"
-                        fill={
-                          !isSubmissionLocked
-                            ? '#5E704A'
-                            : intervalCountdown.isDueSoon
-                            ? '#D47B38'
-                            : '#7D925F'
-                        }
+                        fill="#B8E638"
                       />
                       <circle
                         cx="9.5"
                         cy="7"
                         r="3.3"
                         className="worm-seg-2"
-                        fill={
-                          !isSubmissionLocked
-                            ? '#4F633C'
-                            : intervalCountdown.isDueSoon
-                            ? '#BE5435'
-                            : '#697E4F'
-                        }
+                        fill="#9ED926"
                       />
                       <circle
                         cx="14.5"
                         cy="7.2"
                         r="3.2"
                         className="worm-seg-3"
-                        fill={
-                          !isSubmissionLocked
-                            ? '#455436'
-                            : intervalCountdown.isDueSoon
-                            ? '#A83232'
-                            : '#5A6E43'
-                        }
+                        fill="#84C419"
                       />
                       <g className="worm-head">
                         <ellipse
@@ -2553,13 +2535,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           cy="7.2"
                           rx="3.6"
                           ry="3.2"
-                          fill={
-                            !isSubmissionLocked
-                              ? '#3B6E22'
-                              : intervalCountdown.isDueSoon
-                              ? '#8E2828'
-                              : '#455436'
-                          }
+                          fill="#6DAE11"
                         />
                         <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
                         <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
