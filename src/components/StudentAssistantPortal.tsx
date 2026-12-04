@@ -2398,17 +2398,92 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   <span className="font-medium">Progress</span>
                   <span className="font-bold text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.progressPercent}%</span>
                 </div>
-                <div className="w-full h-2.5 rounded-full bg-[#EFE6D8] dark:bg-[#2C241E] overflow-hidden p-0.5">
+                <div className="relative w-full h-2.5">
+                  <div className="w-full h-full rounded-full bg-[#EFE6D8] dark:bg-[#2C241E] overflow-hidden p-0.5">
+                    <div
+                      className={`h-full rounded-full transition-all duration-1000 ${
+                        !isSubmissionLocked
+                          ? 'bg-gradient-to-r from-[#71865A] to-[#455436]'
+                          : intervalCountdown.isDueSoon
+                          ? 'bg-gradient-to-r from-[#E7B84B] to-[#A83232]'
+                          : 'bg-gradient-to-r from-[#8C6514] via-[#B88728] to-[#71865A]'
+                      }`}
+                      style={{ width: `${intervalCountdown.progressPercent}%` }}
+                    />
+                  </div>
+                  {/* Animated crawling worm tip riding along the end of the progress bar */}
                   <div
-                    className={`h-full rounded-full transition-all duration-1000 ${
-                      !isSubmissionLocked
-                        ? 'bg-gradient-to-r from-[#71865A] to-[#455436]'
-                        : intervalCountdown.isDueSoon
-                        ? 'bg-gradient-to-r from-[#E7B84B] to-[#A83232]'
-                        : 'bg-gradient-to-r from-[#8C6514] via-[#B88728] to-[#71865A]'
-                    }`}
-                    style={{ width: `${intervalCountdown.progressPercent}%` }}
-                  />
+                    className="pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 worm-tip-crawl"
+                    style={{
+                      left: `clamp(10px, ${intervalCountdown.progressPercent}%, calc(100% - 8px))`,
+                    }}
+                    aria-hidden="true"
+                  >
+                    <svg
+                      width="24"
+                      height="14"
+                      viewBox="0 0 24 14"
+                      fill="none"
+                      className="overflow-visible drop-shadow-[0_1px_1px_rgba(51,47,43,0.22)]"
+                    >
+                      <circle
+                        cx="4.5"
+                        cy="7.5"
+                        r="3"
+                        className="worm-seg-1"
+                        fill={
+                          !isSubmissionLocked
+                            ? '#5E704A'
+                            : intervalCountdown.isDueSoon
+                            ? '#D47B38'
+                            : '#7D925F'
+                        }
+                      />
+                      <circle
+                        cx="9.5"
+                        cy="7"
+                        r="3.3"
+                        className="worm-seg-2"
+                        fill={
+                          !isSubmissionLocked
+                            ? '#4F633C'
+                            : intervalCountdown.isDueSoon
+                            ? '#BE5435'
+                            : '#697E4F'
+                        }
+                      />
+                      <circle
+                        cx="14.5"
+                        cy="7.2"
+                        r="3.2"
+                        className="worm-seg-3"
+                        fill={
+                          !isSubmissionLocked
+                            ? '#455436'
+                            : intervalCountdown.isDueSoon
+                            ? '#A83232'
+                            : '#5A6E43'
+                        }
+                      />
+                      <g className="worm-head">
+                        <ellipse
+                          cx="19.2"
+                          cy="7.2"
+                          rx="3.6"
+                          ry="3.2"
+                          fill={
+                            !isSubmissionLocked
+                              ? '#3B6E22'
+                              : intervalCountdown.isDueSoon
+                              ? '#8E2828'
+                              : '#455436'
+                          }
+                        />
+                        <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
+                        <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
+                      </g>
+                    </svg>
+                  </div>
                 </div>
               </div>
 

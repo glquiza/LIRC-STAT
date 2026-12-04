@@ -119,6 +119,66 @@
   animation: academicFadeIn 0.22s ease-out forwards;
 }
 
+@keyframes wormInchBody {
+  0%, 100% {
+    transform: translate(-65%, -50%) scaleX(1.06) scaleY(0.95);
+  }
+  40% {
+    transform: translate(-55%, -58%) scaleX(0.86) scaleY(1.14);
+  }
+  75% {
+    transform: translate(-42%, -50%) scaleX(1.12) scaleY(0.92);
+  }
+}
+
+@keyframes wormSegWave {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  45% {
+    transform: translateY(-2.2px) scaleY(1.08);
+  }
+  80% {
+    transform: translateY(0.4px) scaleY(0.96);
+  }
+}
+
+@keyframes wormHeadStretch {
+  0%, 100% {
+    transform: translate(0px, 0px);
+  }
+  40% {
+    transform: translate(-0.8px, -0.6px);
+  }
+  75% {
+    transform: translate(1.8px, 0px);
+  }
+}
+
+.worm-tip-crawl {
+  animation: wormInchBody 1.35s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.worm-seg-1 {
+  animation: wormSegWave 1.35s ease-in-out infinite;
+  animation-delay: 0s;
+}
+
+.worm-seg-2 {
+  animation: wormSegWave 1.35s ease-in-out infinite;
+  animation-delay: 0.16s;
+}
+
+.worm-seg-3 {
+  animation: wormSegWave 1.35s ease-in-out infinite;
+  animation-delay: 0.32s;
+}
+
+.worm-head {
+  animation: wormHeadStretch 1.35s ease-in-out infinite;
+}
+
 .literary-card {
   background: linear-gradient(165deg, #FFFFFF 0%, #FEFDFB 50%, #FAF6F0 100%);
   border: 1px solid #E6D7C3;
