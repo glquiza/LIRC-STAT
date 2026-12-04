@@ -82,6 +82,78 @@ const ACTION_LABELS: Record<string, { label: string; badge: string }> = {
 };
 
 /**
+ * Identifies internal database synchronization / carrier profile logs
+ * (Violators Logbook carriers, Settings/Calendar master registries, Invite code carriers, etc.)
+ * that should never appear as user-facing rows in Activity Logs.
+ */
+export function isInternalCarrierActivityLog(log: ActivityLog): boolean {
+  const actor = (log.actor_name || '').trim();
+  const desc = (log.description || '').trim();
+  const username = String(log.metadata?.username || '').trim().toLowerCase();
+  const staffCode = String(log.metadata?.staff_code || '').trim().toUpperCase();
+
+  if (
+    actor.startsWith('VIOLATION_CARRIER::') ||
+    actor.startsWith('VIOLATION_UPDATE::') ||
+    actor.startsWith('VIOLATION_DELETE::') ||
+    actor.startsWith('INVITE_CODE::') ||
+    actor.startsWith('INST_SETTINGS::') ||
+    actor.startsWith('REMOVED_') ||
+    actor === 'INSTITUTIONAL_SETTINGS_REGISTRY' ||
+    actor === 'CALENDAR_MASTER_REGISTRY'
+  ) {
+    return true;
+  }
+
+  if (
+    desc.includes('VIOLATION_CARRIER::') ||
+    desc.includes('VIOLATION_UPDATE::') ||
+    desc.includes('VIOLATION_DELETE::') ||
+    desc.includes('INVITE_CODE::') ||
+    desc.includes('INST_SETTINGS::') ||
+    desc.includes('INSTITUTIONAL_SETTINGS_REGISTRY') ||
+    desc.includes('CALENDAR_MASTER_REGISTRY') ||
+    desc.includes('(@viol_') ||
+    desc.includes('(@vupd_') ||
+    desc.includes('(@vdel_') ||
+    desc.includes('(@invite_') ||
+    desc.includes('(@revoked_') ||
+    desc.includes('(@removed_') ||
+    desc.includes('(@cal_master_registry') ||
+    desc.includes('(@inst_settings_registry')
+  ) {
+    return true;
+  }
+
+  if (
+    staffCode.startsWith('VIOL_REC::') ||
+    staffCode.startsWith('VIOL_UPD::') ||
+    staffCode.startsWith('VIOL_DEL::') ||
+    staffCode === 'INST_SETTINGS' ||
+    staffCode === 'CAL_REGISTRY' ||
+    staffCode === 'INVITE_CODE' ||
+    staffCode === 'REMOVED'
+  ) {
+    return true;
+  }
+
+  if (
+    username.startsWith('viol_') ||
+    username.startsWith('vupd_') ||
+    username.startsWith('vdel_') ||
+    username.startsWith('invite_') ||
+    username.startsWith('revoked_') ||
+    username.startsWith('removed_') ||
+    username === 'cal_master_registry' ||
+    username === 'inst_settings_registry'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Detects whether an activity log entry is associated with a class suspension or calendar activity,
  * and formats the Status badge and Details description into clean, human-readable text.
  */
@@ -363,7 +435,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
       .from('activity_logs')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(200);
+      .limit(500);
     if (logActionFilter !== 'ALL' && (logActionFilter as string) !== 'calendar_suspension') {
       query = query.eq('action_type', logActionFilter);
     }
@@ -375,7 +447,9 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
     }
     const deletedSet = getDeletedLogIds();
     const rawList = (data || []) as ActivityLog[];
-    const list = rawList.filter((l) => !deletedSet.has(l.id));
+    const list = rawList.filter(
+      (l) => !deletedSet.has(l.id) && !isInternalCarrierActivityLog(l)
+    );
     setLogs(list);
     setLogsPage(1);
     setLoadingLogs(false);
@@ -1732,11 +1806,11 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
             <button
               type="button"
               onClick={() => setShowLogBatchModal(true)}
-              className="h-9 px-3.5 rounded-xl border border-[#A83232]/30 bg-[#FDF3F3] hover:bg-[#A83232] text-[#A83232] hover:text-[#FFFFFF] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              className="h-9 px-3.5 rounded-xl border border-[#A83232]/30 bg-[#FDF3F3] hover:bg-[#A83232] text-[#A83232] hover:text-[#FFFFFF] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
               title="Batch delete activity logs by date, retention period, or filter"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Batch Delete...</span>
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Batch Delete</span>
             </button>
 
             <button
@@ -1865,10 +1939,12 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                               {parsed.badgeLabel}
                             </span>
                           </td>
-                          <td className="py-2.5 px-4 font-semibold text-[#332F2B] whitespace-nowrap">
-                            {log.actor_name}
+                          <td className="py-2.5 px-4 font-semibold text-[#332F2B] max-w-[200px] break-words">
+                            {log.actor_name?.startsWith('CALENDAR_ACTIVITY::')
+                              ? 'Librarian'
+                              : log.actor_name}
                           </td>
-                          <td className="py-2.5 px-4 text-[#332F2B] leading-relaxed">
+                          <td className="py-2.5 px-4 text-[#332F2B] leading-relaxed min-w-[240px] max-w-[440px] break-words">
                             {parsed.details}
                           </td>
                           <td className="py-2.5 px-4 text-right whitespace-nowrap">
