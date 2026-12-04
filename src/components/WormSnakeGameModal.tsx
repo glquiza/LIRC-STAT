@@ -301,7 +301,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-[480px] bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -323,10 +323,10 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
               </svg>
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-tight truncate">
+              <h3 className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-snug">
                 Library Worm — Snake Game
               </h3>
-              <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] truncate">
+              <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] leading-snug mt-0.5">
                 {showLeaderboard
                   ? 'Student Assistants ranked by highest score'
                   : 'Eat snacks to grow longer. Avoid walls & yourself!'}
