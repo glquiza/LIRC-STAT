@@ -103,6 +103,7 @@ export function isInternalCarrierActivityLog(log: ActivityLog): boolean {
     actor.startsWith('VIOLATION_DELETE::') ||
     actor.startsWith('INVITE_CODE::') ||
     actor.startsWith('INST_SETTINGS::') ||
+    actor.startsWith('SNAKE_SCORE::') ||
     actor.startsWith('REMOVED_') ||
     actor === 'INSTITUTIONAL_SETTINGS_REGISTRY' ||
     actor === 'CALENDAR_MASTER_REGISTRY'
@@ -116,12 +117,14 @@ export function isInternalCarrierActivityLog(log: ActivityLog): boolean {
     desc.includes('VIOLATION_DELETE::') ||
     desc.includes('INVITE_CODE::') ||
     desc.includes('INST_SETTINGS::') ||
+    desc.includes('SNAKE_SCORE::') ||
     desc.includes('INSTITUTIONAL_SETTINGS_REGISTRY') ||
     desc.includes('CALENDAR_MASTER_REGISTRY') ||
     desc.includes('(@viol_') ||
     desc.includes('(@vupd_') ||
     desc.includes('(@vdel_') ||
     desc.includes('(@invite_') ||
+    desc.includes('(@snake_') ||
     desc.includes('(@revoked_') ||
     desc.includes('(@removed_') ||
     desc.includes('(@cal_master_registry') ||
@@ -134,6 +137,7 @@ export function isInternalCarrierActivityLog(log: ActivityLog): boolean {
     staffCode.startsWith('VIOL_REC::') ||
     staffCode.startsWith('VIOL_UPD::') ||
     staffCode.startsWith('VIOL_DEL::') ||
+    staffCode.startsWith('SNAKE_SC::') ||
     staffCode === 'INST_SETTINGS' ||
     staffCode === 'CAL_REGISTRY' ||
     staffCode === 'INVITE_CODE' ||
@@ -147,6 +151,7 @@ export function isInternalCarrierActivityLog(log: ActivityLog): boolean {
     username.startsWith('vupd_') ||
     username.startsWith('vdel_') ||
     username.startsWith('invite_') ||
+    username.startsWith('snake_') ||
     username.startsWith('revoked_') ||
     username.startsWith('removed_') ||
     username === 'cal_master_registry' ||

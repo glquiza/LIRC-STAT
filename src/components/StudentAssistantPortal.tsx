@@ -4580,6 +4580,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       <WormSnakeGameModal
         isOpen={showSnakeGameModal}
         onClose={() => setShowSnakeGameModal(false)}
+        profile={profile}
       />
     </AcademicLayout>
   );

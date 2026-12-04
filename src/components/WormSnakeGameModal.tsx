@@ -5,16 +5,28 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Award,
+  Medal,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   Trophy,
   X,
 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { UserProfile } from '../types/lirc';
+import {
+  fetchWormLeaderboard,
+  getPersonalStoredHighScore,
+  submitWormHighScore,
+  WormLeaderboardEntry,
+} from '../utils/wormLeaderboard';
 
 interface WormSnakeGameModalProps {
   isOpen: boolean;
   onClose: () => void;
+  profile?: UserProfile;
 }
 
 interface GridPoint {
@@ -26,7 +38,6 @@ type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 type GameStatus = 'ready' | 'playing' | 'paused' | 'gameover';
 
 const GRID_SIZE = 18;
-const HIGH_SCORE_STORAGE_KEY = 'lirc_worm_snake_high_score';
 
 const INITIAL_SNAKE: GridPoint[] = [
   { x: 6, y: 9 },
@@ -50,26 +61,6 @@ const DIR_DELTA: Record<Direction, GridPoint> = {
   RIGHT: { x: 1, y: 0 },
 };
 
-function getStoredHighScore(): number {
-  if (typeof window === 'undefined') return 0;
-  try {
-    const raw = localStorage.getItem(HIGH_SCORE_STORAGE_KEY);
-    const parsed = raw ? parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveStoredHighScore(score: number) {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(HIGH_SCORE_STORAGE_KEY, String(score));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 function spawnFood(occupied: GridPoint[]): GridPoint {
   const occupiedKeys = new Set(occupied.map((p) => `${p.x},${p.y}`));
   const available: GridPoint[] = [];
@@ -84,14 +75,25 @@ function spawnFood(occupied: GridPoint[]): GridPoint {
   return available[Math.floor(Math.random() * available.length)];
 }
 
-export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, onClose }) => {
+export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
+  isOpen,
+  onClose,
+  profile,
+}) => {
   const [snake, setSnake] = useState<GridPoint[]>(INITIAL_SNAKE);
   const [food, setFood] = useState<GridPoint>(() => spawnFood(INITIAL_SNAKE));
   const [direction, setDirection] = useState<Direction>(INITIAL_DIRECTION);
   const [status, setStatus] = useState<GameStatus>('ready');
   const [score, setScore] = useState<number>(0);
-  const [highScore, setHighScore] = useState<number>(() => getStoredHighScore());
+  const [highScore, setHighScore] = useState<number>(() =>
+    getPersonalStoredHighScore(profile?.id)
+  );
   const [beatHighScore, setBeatHighScore] = useState<boolean>(false);
+
+  // Leaderboard state
+  const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
+  const [leaderboardEntries, setLeaderboardEntries] = useState<WormLeaderboardEntry[]>([]);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState<boolean>(false);
 
   const dirQueueRef = useRef<Direction[]>([]);
   const currentDirRef = useRef<Direction>(INITIAL_DIRECTION);
@@ -99,6 +101,23 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
   const foodRef = useRef<GridPoint>(food);
   const scoreRef = useRef<number>(0);
   const highScoreRef = useRef<number>(highScore);
+
+  const loadLeaderboard = useCallback(async () => {
+    setLoadingLeaderboard(true);
+    try {
+      const ranked = await fetchWormLeaderboard(supabase, profile);
+      setLeaderboardEntries(ranked);
+      if (profile?.id) {
+        const selfEntry = ranked.find((e) => e.userId === profile.id);
+        if (selfEntry && selfEntry.highestScore > highScoreRef.current) {
+          highScoreRef.current = selfEntry.highestScore;
+          setHighScore(selfEntry.highestScore);
+        }
+      }
+    } finally {
+      setLoadingLeaderboard(false);
+    }
+  }, [profile]);
 
   const resetGame = useCallback((autoStart = false) => {
     const freshSnake = [...INITIAL_SNAKE];
@@ -116,19 +135,21 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
     setStatus(autoStart ? 'playing' : 'ready');
   }, []);
 
-  // Reset board cleanly each time the modal opens
+  // Reset board & sync high scores cleanly each time the modal opens
   useEffect(() => {
     if (isOpen) {
-      const storedBest = getStoredHighScore();
+      const storedBest = getPersonalStoredHighScore(profile?.id);
       highScoreRef.current = storedBest;
       setHighScore(storedBest);
+      setShowLeaderboard(false);
       resetGame(false);
+      loadLeaderboard();
     }
-  }, [isOpen, resetGame]);
+  }, [isOpen, profile?.id, resetGame, loadLeaderboard]);
 
   const queueDirection = useCallback(
     (nextDir: Direction) => {
-      if (status === 'gameover') return;
+      if (showLeaderboard || status === 'gameover') return;
       if (status === 'ready') {
         if (nextDir !== OPPOSITE_DIR[INITIAL_DIRECTION]) {
           dirQueueRef.current = [nextDir];
@@ -152,7 +173,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
         dirQueueRef.current.push(nextDir);
       }
     },
-    [status]
+    [showLeaderboard, status]
   );
 
   // Keyboard controls: W/A/S/D & Arrow keys, Space to start/pause/restart, Escape to close
@@ -163,9 +184,15 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
       const key = e.key;
       if (key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (showLeaderboard) {
+          setShowLeaderboard(false);
+        } else {
+          onClose();
+        }
         return;
       }
+
+      if (showLeaderboard) return;
 
       if (key === 'ArrowUp' || key === 'w' || key === 'W') {
         e.preventDefault();
@@ -190,11 +217,11 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, queueDirection, resetGame, status]);
+  }, [isOpen, onClose, queueDirection, resetGame, showLeaderboard, status]);
 
   // Core Snake Game Loop
   useEffect(() => {
-    if (!isOpen || status !== 'playing') return;
+    if (!isOpen || showLeaderboard || status !== 'playing') return;
 
     const speedMs = Math.max(80, 140 - Math.floor(score / 2) * 4);
     const timer = window.setInterval(() => {
@@ -240,7 +267,9 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
           highScoreRef.current = nextScore;
           setHighScore(nextScore);
           setBeatHighScore(true);
-          saveStoredHighScore(nextScore);
+          submitWormHighScore(supabase, profile, nextScore).then(() => {
+            loadLeaderboard();
+          });
         }
 
         const nextFood = spawnFood(nextSnake);
@@ -250,7 +279,19 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
     }, speedMs);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, status, score]);
+  }, [isOpen, showLeaderboard, status, score, profile, loadLeaderboard]);
+
+  const handleToggleLeaderboard = () => {
+    if (!showLeaderboard) {
+      if (status === 'playing') {
+        setStatus('paused');
+      }
+      setShowLeaderboard(true);
+      loadLeaderboard();
+    } else {
+      setShowLeaderboard(false);
+    }
+  };
 
   if (!isOpen || typeof document === 'undefined') return null;
 
@@ -281,23 +322,40 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
                 <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
               </svg>
             </div>
-            <div>
-              <h3 className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-tight">
+            <div className="min-w-0">
+              <h3 className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-tight truncate">
                 Library Worm — Snake Game
               </h3>
-              <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C]">
-                Eat snacks to grow longer. Avoid walls and yourself!
+              <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] truncate">
+                {showLeaderboard
+                  ? 'Student Assistants ranked by highest score'
+                  : 'Eat snacks to grow longer. Avoid walls & yourself!'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-[#E6D7C3]/60 dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer transition"
-            aria-label="Close Snake Game"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleLeaderboard}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 border cursor-pointer transition shadow-2xs ${
+                showLeaderboard
+                  ? 'bg-[#A83232] text-white border-[#A83232]'
+                  : 'bg-[#FEF9EC] dark:bg-[#2A2212] text-[#7D5B06] dark:text-[#F5D075] border-[#E7B84B]/60 hover:bg-[#F5EBDD]'
+              }`}
+              title={showLeaderboard ? 'Back to Snake Game' : 'View Student Assistants Leaderboard'}
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>{showLeaderboard ? 'Game' : 'Leaderboard'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg hover:bg-[#E6D7C3]/60 dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer transition"
+              aria-label="Close Snake Game"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Scores Bar */}
@@ -322,228 +380,339 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({ isOpen, 
           </div>
         </div>
 
-        {/* Game Board */}
-        <div className="px-4 sm:px-5 py-2 flex flex-col items-center">
-          <div className="relative w-full max-w-[330px] aspect-square rounded-2xl bg-[#F7F1E7] dark:bg-[#14110E] border-2 border-[#D6C3A9] dark:border-[#3D3329] shadow-inner overflow-hidden">
-            {/* Subtle academic grid */}
-            <div
-              className="w-full h-full grid"
-              style={{
-                gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
-                gridTemplateRows: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
-              }}
-            >
-              {Array.from({ length: GRID_SIZE * GRID_SIZE }).map((_, idx) => {
-                const x = idx % GRID_SIZE;
-                const y = Math.floor(idx / GRID_SIZE);
-                const isFood = food.x === x && food.y === y;
-                const segIdx = snake.findIndex((s) => s.x === x && s.y === y);
-                const isHead = segIdx === 0;
-                const isBody = segIdx > 0;
-                const isTail = segIdx === snake.length - 1 && segIdx > 0;
-                const isChecker = (x + y) % 2 === 0;
-
-                return (
-                  <div
-                    key={idx}
-                    className={`relative flex items-center justify-center ${
-                      isChecker ? 'bg-[#FAF5EE]/45 dark:bg-[#191512]/60' : ''
-                    }`}
-                  >
-                    {isFood && (
-                      <span
-                        className="w-[74%] h-[74%] rounded-full bg-[#C9413B] border border-[#7E211D] shadow-xs animate-pulse"
-                        title="Snack"
-                      />
-                    )}
-                    {isHead && (
-                      <div
-                        className="w-[90%] h-[90%] rounded-[5px] bg-[#6DAE11] border border-[#497B07] shadow-2xs relative flex items-center justify-center"
-                        data-dir={direction}
-                      >
-                        <span
-                          className={`absolute w-1 h-1 rounded-full bg-[#FAF5EE] ${
-                            direction === 'LEFT'
-                              ? 'left-0.5 top-0.5'
-                              : direction === 'RIGHT'
-                              ? 'right-0.5 top-0.5'
-                              : direction === 'UP'
-                              ? 'top-0.5 left-0.5'
-                              : 'bottom-0.5 left-0.5'
-                          }`}
-                        />
-                        <span
-                          className={`absolute w-1 h-1 rounded-full bg-[#FAF5EE] ${
-                            direction === 'LEFT'
-                              ? 'left-0.5 bottom-0.5'
-                              : direction === 'RIGHT'
-                              ? 'right-0.5 bottom-0.5'
-                              : direction === 'UP'
-                              ? 'top-0.5 right-0.5'
-                              : 'bottom-0.5 right-0.5'
-                          }`}
-                        />
-                      </div>
-                    )}
-                    {isBody && (
-                      <div
-                        className={`${isTail ? 'w-[70%] h-[70%]' : 'w-[82%] h-[82%]'} rounded-[4px] border border-[#679E16]/40`}
-                        style={{
-                          backgroundColor:
-                            segIdx % 2 === 1 ? '#9ED926' : isTail ? '#C5F046' : '#84C419',
-                        }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Overlay for Ready / Paused / Game Over */}
-            {status !== 'playing' && (
-              <div className="absolute inset-0 bg-[#1A1613]/55 dark:bg-black/70 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
-                {status === 'ready' && (
-                  <>
-                    <p className="text-sm font-heading font-bold text-white mb-1">
-                      Ready to Play!
-                    </p>
-                    <p className="text-[11px] text-[#E6D7C3] mb-3.5 max-w-[220px]">
-                      Use <strong>W A S D</strong> or <strong>Arrow Keys</strong> to steer.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setStatus('playing')}
-                      className="px-4 py-2 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer transition"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Start Game</span>
-                    </button>
-                  </>
-                )}
-
-                {status === 'paused' && (
-                  <>
-                    <p className="text-sm font-heading font-bold text-white mb-3">
-                      Game Paused
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setStatus('playing')}
-                      className="px-4 py-2 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer transition"
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                      <span>Resume</span>
-                    </button>
-                  </>
-                )}
-
-                {status === 'gameover' && (
-                  <>
-                    <p className="text-base font-heading font-extrabold text-white mb-1">
-                      Game Over!
-                    </p>
-                    <p className="text-xs text-[#F5EBDD] mb-1">
-                      Score: <strong className="font-stat text-white">{score}</strong>
-                    </p>
-                    {beatHighScore && score > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E7B84B] text-[#332F2B] mb-2.5">
-                        <Trophy className="w-3 h-3" />
-                        New Highest Score!
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => resetGame(true)}
-                      className="mt-1 px-4 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer transition"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Play Again</span>
-                    </button>
-                  </>
-                )}
+        {showLeaderboard ? (
+          /* ================================================================
+             STUDENT ASSISTANTS LEADERBOARD VIEW
+          ================================================================ */
+          <div className="px-4 sm:px-5 py-2.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-[#A83232] dark:text-[#E25D5D]" />
+                <h4 className="text-xs font-heading font-bold uppercase tracking-wider text-[#332F2B] dark:text-[#F0E8DE]">
+                  Student Assistants Ranking
+                </h4>
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Footer Controls + Touch D-Pad */}
-        <div className="px-4 sm:px-5 pt-2 pb-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] mt-1">
-          <div className="text-[11px] text-[#6E665E] dark:text-[#A6998C] space-y-1 text-center sm:text-left">
-            <div>
-              Controls: <strong className="text-[#332F2B] dark:text-[#F0E8DE]">W A S D</strong> or{' '}
-              <strong className="text-[#332F2B] dark:text-[#F0E8DE]">Arrow Keys</strong>
-            </div>
-            <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">
-              {status === 'playing' ? (
-                <button
-                  type="button"
-                  onClick={() => setStatus('paused')}
-                  className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#25201A] hover:bg-[#EFE6D8] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
-                >
-                  <Pause className="w-3 h-3" />
-                  <span>Pause</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() =>
-                    status === 'gameover' ? resetGame(true) : setStatus('playing')
-                  }
-                  className="px-2.5 py-1 rounded-lg bg-[#6DAE11] hover:bg-[#5B940D] text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition"
-                >
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>{status === 'paused' ? 'Resume' : 'Play'}</span>
-                </button>
-              )}
               <button
                 type="button"
-                onClick={() => resetGame(true)}
-                className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-white dark:bg-[#201B17] hover:bg-[#FAF5EE] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                disabled={loadingLeaderboard}
+                onClick={loadLeaderboard}
+                className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#25201A] hover:bg-[#EFE6D8] text-[11px] font-semibold text-[#332F2B] dark:text-[#F0E8DE] inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
               >
-                <RotateCcw className="w-3 h-3" />
-                <span>Restart</span>
+                <RefreshCw className={`w-3 h-3 ${loadingLeaderboard ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FAF5EE]/50 dark:bg-[#171310] overflow-hidden max-h-[300px] overflow-y-auto divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]">
+              {loadingLeaderboard && leaderboardEntries.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#6E665E] dark:text-[#A6998C]">
+                  <RefreshCw className="w-5 h-5 animate-spin mx-auto text-[#A83232] mb-2" />
+                  Loading rankings...
+                </div>
+              ) : leaderboardEntries.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[#6E665E] dark:text-[#A6998C]">
+                  No Student Assistant scores recorded yet. Play to claim #1!
+                </div>
+              ) : (
+                leaderboardEntries.map((entry, idx) => {
+                  const rank = idx + 1;
+                  const isSelf = Boolean(profile?.id && entry.userId === profile.id);
+                  return (
+                    <div
+                      key={entry.userId}
+                      className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                        isSelf
+                          ? 'bg-[#FEF9EC]/85 dark:bg-[#2A2212]/70'
+                          : 'bg-white/80 dark:bg-[#1B1714]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg font-stat font-extrabold text-xs flex items-center justify-center shrink-0 border ${
+                            rank === 1
+                              ? 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]/60'
+                              : rank === 2
+                              ? 'bg-[#F3F4F6] text-[#374151] border-[#9CA3AF]/60'
+                              : rank === 3
+                              ? 'bg-[#FFEDD5] text-[#9A3412] border-[#EA580C]/50'
+                              : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C] border-[#E6D7C3] dark:border-[#383028]'
+                          }`}
+                        >
+                          {rank <= 3 ? <Medal className="w-3.5 h-3.5" /> : `#${rank}`}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE] truncate">
+                              {entry.fullName}
+                            </span>
+                            {isSelf && (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[#6DAE11]/20 text-[#455436] dark:text-[#B8E638] border border-[#6DAE11]/40">
+                                You
+                              </span>
+                            )}
+                          </div>
+                          {entry.staffCode && (
+                            <span className="text-[10px] font-mono text-[#6E665E] dark:text-[#A6998C]">
+                              {entry.staffCode}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="font-stat font-extrabold text-sm text-[#A83232] dark:text-[#F5D075]">
+                          {entry.highestScore}
+                        </span>
+                        <span className="block text-[9px] uppercase tracking-wider text-[#6E665E] dark:text-[#A6998C]">
+                          pts
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="pt-1 pb-2 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setShowLeaderboard(false)}
+                className="px-4 py-2 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Back to Game</span>
               </button>
             </div>
           </div>
+        ) : (
+          /* ================================================================
+             PLAYABLE SNAKE GAME BOARD VIEW
+          ================================================================ */
+          <>
+            {/* Game Board */}
+            <div className="px-4 sm:px-5 py-2 flex flex-col items-center">
+              <div className="relative w-full max-w-[330px] aspect-square rounded-2xl bg-[#F7F1E7] dark:bg-[#14110E] border-2 border-[#D6C3A9] dark:border-[#3D3329] shadow-inner overflow-hidden">
+                {/* Subtle academic grid */}
+                <div
+                  className="w-full h-full grid"
+                  style={{
+                    gridTemplateColumns: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${GRID_SIZE}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {Array.from({ length: GRID_SIZE * GRID_SIZE }).map((_, idx) => {
+                    const x = idx % GRID_SIZE;
+                    const y = Math.floor(idx / GRID_SIZE);
+                    const isFood = food.x === x && food.y === y;
+                    const segIdx = snake.findIndex((s) => s.x === x && s.y === y);
+                    const isHead = segIdx === 0;
+                    const isBody = segIdx > 0;
+                    const isTail = segIdx === snake.length - 1 && segIdx > 0;
+                    const isChecker = (x + y) % 2 === 0;
 
-          {/* Touch-friendly D-Pad */}
-          <div className="grid grid-cols-3 gap-1 w-[108px] shrink-0">
-            <div />
-            <button
-              type="button"
-              onClick={() => queueDirection('UP')}
-              className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
-              aria-label="Move Up"
-            >
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
-            <div />
-            <button
-              type="button"
-              onClick={() => queueDirection('LEFT')}
-              className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
-              aria-label="Move Left"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => queueDirection('DOWN')}
-              className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
-              aria-label="Move Down"
-            >
-              <ArrowDown className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => queueDirection('RIGHT')}
-              className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
-              aria-label="Move Right"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
+                    return (
+                      <div
+                        key={idx}
+                        className={`relative flex items-center justify-center ${
+                          isChecker ? 'bg-[#FAF5EE]/45 dark:bg-[#191512]/60' : ''
+                        }`}
+                      >
+                        {isFood && (
+                          <span
+                            className="w-[74%] h-[74%] rounded-full bg-[#C9413B] border border-[#7E211D] shadow-xs animate-pulse"
+                            title="Snack"
+                          />
+                        )}
+                        {isHead && (
+                          <div
+                            className="w-[90%] h-[90%] rounded-[5px] bg-[#6DAE11] border border-[#497B07] shadow-2xs relative flex items-center justify-center"
+                            data-dir={direction}
+                          >
+                            <span
+                              className={`absolute w-1 h-1 rounded-full bg-[#FAF5EE] ${
+                                direction === 'LEFT'
+                                  ? 'left-0.5 top-0.5'
+                                  : direction === 'RIGHT'
+                                  ? 'right-0.5 top-0.5'
+                                  : direction === 'UP'
+                                  ? 'top-0.5 left-0.5'
+                                  : 'bottom-0.5 left-0.5'
+                              }`}
+                            />
+                            <span
+                              className={`absolute w-1 h-1 rounded-full bg-[#FAF5EE] ${
+                                direction === 'LEFT'
+                                  ? 'left-0.5 bottom-0.5'
+                                  : direction === 'RIGHT'
+                                  ? 'right-0.5 bottom-0.5'
+                                  : direction === 'UP'
+                                  ? 'top-0.5 right-0.5'
+                                  : 'bottom-0.5 right-0.5'
+                              }`}
+                            />
+                          </div>
+                        )}
+                        {isBody && (
+                          <div
+                            className={`${isTail ? 'w-[70%] h-[70%]' : 'w-[82%] h-[82%]'} rounded-[4px] border border-[#679E16]/40`}
+                            style={{
+                              backgroundColor:
+                                segIdx % 2 === 1 ? '#9ED926' : isTail ? '#C5F046' : '#84C419',
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Overlay for Ready / Paused / Game Over */}
+                {status !== 'playing' && (
+                  <div className="absolute inset-0 bg-[#1A1613]/55 dark:bg-black/70 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
+                    {status === 'ready' && (
+                      <>
+                        <p className="text-sm font-heading font-bold text-white mb-1">
+                          Ready to Play!
+                        </p>
+                        <p className="text-[11px] text-[#E6D7C3] mb-3.5 max-w-[220px]">
+                          Use <strong>W A S D</strong> or <strong>Arrow Keys</strong> to steer.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setStatus('playing')}
+                          className="px-4 py-2 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer transition"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Start Game</span>
+                        </button>
+                      </>
+                    )}
+
+                    {status === 'paused' && (
+                      <>
+                        <p className="text-sm font-heading font-bold text-white mb-3">
+                          Game Paused
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setStatus('playing')}
+                          className="px-4 py-2 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer transition"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Resume</span>
+                        </button>
+                      </>
+                    )}
+
+                    {status === 'gameover' && (
+                      <>
+                        <p className="text-base font-heading font-extrabold text-white mb-1">
+                          Game Over!
+                        </p>
+                        <p className="text-xs text-[#F5EBDD] mb-1">
+                          Score: <strong className="font-stat text-white">{score}</strong>
+                        </p>
+                        {beatHighScore && score > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E7B84B] text-[#332F2B] mb-2.5">
+                            <Trophy className="w-3 h-3" />
+                            New Highest Score!
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => resetGame(true)}
+                          className="mt-1 px-4 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-md cursor-pointer transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Play Again</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer Controls + Touch D-Pad */}
+            <div className="px-4 sm:px-5 pt-2 pb-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] mt-1">
+              <div className="text-[11px] text-[#6E665E] dark:text-[#A6998C] space-y-1 text-center sm:text-left">
+                <div>
+                  Controls: <strong className="text-[#332F2B] dark:text-[#F0E8DE]">W A S D</strong> or{' '}
+                  <strong className="text-[#332F2B] dark:text-[#F0E8DE]">Arrow Keys</strong>
+                </div>
+                <div className="flex items-center justify-center sm:justify-start gap-2 pt-0.5">
+                  {status === 'playing' ? (
+                    <button
+                      type="button"
+                      onClick={() => setStatus('paused')}
+                      className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#25201A] hover:bg-[#EFE6D8] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Pause className="w-3 h-3" />
+                      <span>Pause</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        status === 'gameover' ? resetGame(true) : setStatus('playing')
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-[#6DAE11] hover:bg-[#5B940D] text-white font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>{status === 'paused' ? 'Resume' : 'Play'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => resetGame(true)}
+                    className="px-2.5 py-1 rounded-lg border border-[#D6C3A9] dark:border-[#383028] bg-white dark:bg-[#201B17] hover:bg-[#FAF5EE] text-[#332F2B] dark:text-[#F0E8DE] font-semibold inline-flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Restart</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Touch-friendly D-Pad */}
+              <div className="grid grid-cols-3 gap-1 w-[108px] shrink-0">
+                <div />
+                <button
+                  type="button"
+                  onClick={() => queueDirection('UP')}
+                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  aria-label="Move Up"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <div />
+                <button
+                  type="button"
+                  onClick={() => queueDirection('LEFT')}
+                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  aria-label="Move Left"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => queueDirection('DOWN')}
+                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  aria-label="Move Down"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => queueDirection('RIGHT')}
+                  className="h-8 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] hover:bg-[#EFE6D8] active:scale-95 flex items-center justify-center text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer"
+                  aria-label="Move Right"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>,
     document.body

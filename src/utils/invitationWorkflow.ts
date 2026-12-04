@@ -368,12 +368,18 @@ export function isInstitutionalCarrierProfile(profile: Partial<UserProfile> | nu
 
 export function isCarrierProfile(profile: Partial<UserProfile> | null | undefined): boolean {
   if (!profile) return false;
+  const fn = profile.full_name || '';
+  const sc = profile.staff_code || '';
+  const un = profile.username || '';
   return (
     isViolationsCarrierProfile(profile) ||
     isCalendarCarrierProfile(profile) ||
     isInstitutionalCarrierProfile(profile) ||
     profile.shift_schedule === 'INVITE_CODE' ||
-    (profile.full_name || '').startsWith(INVITE_PREFIX)
+    fn.startsWith(INVITE_PREFIX) ||
+    fn.startsWith('SNAKE_SCORE::') ||
+    sc.startsWith('SNAKE_SC::') ||
+    un.startsWith('snake_')
   );
 }
 
