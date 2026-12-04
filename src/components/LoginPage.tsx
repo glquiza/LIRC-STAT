@@ -639,65 +639,65 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         {/* 4 Feature Descriptions of What the System Does */}
         <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-12">
           {/* Card 1: Live Occupancy & Station Tracking */}
-          <div className="bg-[#FFFFFF]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
+          <div className="bg-[#FFFFFF]/95 dark:bg-[#1E1915]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] dark:border-[#3D342C] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
             <div className="h-1.5 w-full bg-gradient-to-r from-[#5C1111] via-[#8E2828] to-[#6E4204] absolute top-0 left-0 transition-all duration-300 group-hover:h-2" />
             <div>
               <div className="w-11 h-11 rounded-2xl bg-[#2D2926] text-[#FAF5EE] flex items-center justify-center mb-5 shadow-sm">
                 <Radio className="w-5 h-5 text-[#E7B84B]" />
               </div>
-              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] mb-2 leading-snug">
+              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] dark:text-[#FAF5EE] mb-2 leading-snug">
                 Live Occupancy &amp; Station Tracking
               </h2>
-              <p className="text-xs text-[#6E665E] leading-relaxed">
-                Submit synchronized 30-minute interval student headcounts across statistical areas, with active "Enter Area" station monitoring for all zones (including Baggage Counter) and live presence indicators.
+              <p className="text-xs text-[#6E665E] dark:text-[#B8ACA0] leading-relaxed">
+                Record student and faculty headcounts across completed intervals, with active area and service-station monitoring (including Baggage Counter &amp; Circulation) and live staff presence indicators.
               </p>
             </div>
           </div>
 
           {/* Card 2: Duty Schedules & Shift Rotations */}
-          <div className="bg-[#FFFFFF]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
+          <div className="bg-[#FFFFFF]/95 dark:bg-[#1E1915]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] dark:border-[#3D342C] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
             <div className="h-1.5 w-full bg-gradient-to-r from-[#5C1111] via-[#8E2828] to-[#6E4204] absolute top-0 left-0 transition-all duration-300 group-hover:h-2" />
             <div>
               <div className="w-11 h-11 rounded-2xl bg-[#2D2926] text-[#FAF5EE] flex items-center justify-center mb-5 shadow-sm">
                 <CalendarClock className="w-5 h-5 text-[#E7B84B]" />
               </div>
-              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] mb-2 leading-snug">
+              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] dark:text-[#FAF5EE] mb-2 leading-snug">
                 Duty Schedules &amp; Shift Rotations
               </h2>
-              <p className="text-xs text-[#6E665E] leading-relaxed">
-                Manage MWF, TTH, and Saturday rotations with combined multi-hour shifts, multi-assistant area assignments, and real-time dual display of Current and Next duty assignments with automated shift notifications.
+              <p className="text-xs text-[#6E665E] dark:text-[#B8ACA0] leading-relaxed">
+                Configure daily (Mon–Sat), MWF, and TTh rotations with flexible multi-hour blocks, customizable operating time intervals, and real-time Active &amp; Next duty notifications.
               </p>
             </div>
           </div>
 
-          {/* Card 3: Statistical Ledgers & Multi-Format Exports */}
-          <div className="bg-[#FFFFFF]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
+          {/* Card 3: Statistical Reports & Exports */}
+          <div className="bg-[#FFFFFF]/95 dark:bg-[#1E1915]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] dark:border-[#3D342C] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
             <div className="h-1.5 w-full bg-gradient-to-r from-[#5C1111] via-[#8E2828] to-[#6E4204] absolute top-0 left-0 transition-all duration-300 group-hover:h-2" />
             <div>
               <div className="w-11 h-11 rounded-2xl bg-[#2D2926] text-[#FAF5EE] flex items-center justify-center mb-5 shadow-sm">
                 <TrendingUp className="w-5 h-5 text-[#E7B84B]" />
               </div>
-              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] mb-2 leading-snug">
-                Statistical Ledgers &amp; Exports
+              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] dark:text-[#FAF5EE] mb-2 leading-snug">
+                Statistical Reports &amp; Exports
               </h2>
-              <p className="text-xs text-[#6E665E] leading-relaxed">
-                Generate official daily, monthly, and custom date-range occupancy reports with peak hour detection, capacity comparisons, and instant one-click exports to Excel (.xlsx), PDF, and Word (.docx).
+              <p className="text-xs text-[#6E665E] dark:text-[#B8ACA0] leading-relaxed">
+                Generate daily, monthly, annual, and consolidated Seating Statistics reports (by section and user) with editable Findings &amp; Analysis and exports to Excel (.xlsx), PDF, and Word (.docx).
               </p>
             </div>
           </div>
 
-          {/* Card 4: Academic Calendar & Administration */}
-          <div className="bg-[#FFFFFF]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
+          {/* Card 4: Violators Logbook & Administration */}
+          <div className="bg-[#FFFFFF]/95 dark:bg-[#1E1915]/95 backdrop-blur-md rounded-3xl p-6 sm:p-7 border border-[#E6D7C3] dark:border-[#3D342C] shadow-md hover:shadow-lg transition-all duration-300 relative overflow-hidden flex flex-col justify-between group">
             <div className="h-1.5 w-full bg-gradient-to-r from-[#5C1111] via-[#8E2828] to-[#6E4204] absolute top-0 left-0 transition-all duration-300 group-hover:h-2" />
             <div>
               <div className="w-11 h-11 rounded-2xl bg-[#2D2926] text-[#FAF5EE] flex items-center justify-center mb-5 shadow-sm">
                 <ShieldCheck className="w-5 h-5 text-[#E7B84B]" />
               </div>
-              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] mb-2 leading-snug">
-                Academic Calendar &amp; Administration
+              <h2 className="text-base sm:text-lg font-heading font-bold text-[#332F2B] dark:text-[#FAF5EE] mb-2 leading-snug">
+                Violators Logbook &amp; Administration
               </h2>
-              <p className="text-xs text-[#6E665E] leading-relaxed">
-                Real-time synchronized Calendar of Activities with automated class suspension exclusion from audits, secure invitation code onboarding, and Librarian supervisory approval.
+              <p className="text-xs text-[#6E665E] dark:text-[#B8ACA0] leading-relaxed">
+                Track library policy violations with customizable countdown timers, synchronize Calendar closures from audit metrics, and manage invitation-code onboarding with Librarian approval.
               </p>
             </div>
           </div>
