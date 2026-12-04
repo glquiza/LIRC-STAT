@@ -747,9 +747,8 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     if (pendingRegistrationsCount > 0) {
       items.push({
         id: 'pending-registrations',
-        title: `${pendingRegistrationsCount} Pending Student Assistant Registration(s)`,
-        description:
-          'Click to review submitted invitation codes and approve or reject registration requests.',
+        title: `${pendingRegistrationsCount} Pending Registration${pendingRegistrationsCount === 1 ? '' : 's'}`,
+        description: 'Review and approve pending assistant accounts.',
         tone: 'mustard',
         onClick: () => setActiveTab('manage'),
       });
@@ -757,7 +756,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     if (allActiveMonitors.length > 0) {
       items.push({
         id: 'active-sessions',
-        title: `${allActiveMonitors.length} Active Area / Station Monitor(s)`,
+        title: `${allActiveMonitors.length} Active Monitor${allActiveMonitors.length === 1 ? '' : 's'}`,
         description: allActiveMonitors
           .map((s) => `${s.areaName} (${s.userName.split(' ')[0]})`)
           .join(', '),
@@ -768,8 +767,8 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     if (dailyComputed.missingSlotsCount > 0) {
       items.push({
         id: 'missing-slots',
-        title: `${dailyComputed.missingSlotsCount} Missing 30-Min Interval(s)`,
-        description: `Click to review and backfill missing slots for ${formatShortDate(selectedDate)}.`,
+        title: `${dailyComputed.missingSlotsCount} Missing Interval${dailyComputed.missingSlotsCount === 1 ? '' : 's'}`,
+        description: `Unrecorded slots on ${formatShortDate(selectedDate)}.`,
         tone: 'mustard',
         onClick: () => setActiveTab('records'),
       });
@@ -778,7 +777,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
       items.push({
         id: 'peak-area',
         title: `Peak Area: ${dailyComputed.peakArea.areaName}`,
-        description: `${dailyComputed.peakArea.sharePercent}% of total occupancy (${dailyComputed.peakArea.total.toLocaleString()} students).`,
+        description: `${dailyComputed.peakArea.sharePercent}% (${dailyComputed.peakArea.total.toLocaleString()} students)`,
         tone: 'sage',
         onClick: () => setActiveTab('reports'),
       });

@@ -1685,50 +1685,44 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   const notifications = useMemo<NotificationItem[]>(() => {
     const list: NotificationItem[] = [];
-    if (dutyStatus.nextShiftOccurrence) {
-      const nextOcc = dutyStatus.nextShiftOccurrence;
-      const sched = nextOcc.assignment;
-      const isNow = Boolean(
-        dutyStatus.currentShift && dutyStatus.currentShift.id === sched.id
-      );
+    if (dutyStatus.currentShiftOccurrence) {
+      const currOcc = dutyStatus.currentShiftOccurrence;
+      const sched = currOcc.assignment;
       list.push({
-        id: `next-duty-${sched.id}`,
-        title: isNow
-          ? `Active Duty Now: ${sched.areaName}`
-          : `Next Assigned Duty: ${sched.areaName}`,
-        description: `Next Assigned Area: ${sched.areaName} • Time: ${formatTimeSlotLabel(
-          sched.startTime
-        )} – ${formatTimeSlotLabel(sched.endTime)} • Day of Week: ${nextOcc.dayName} (${sched.dayGroup})`,
+        id: `current-duty-${sched.id}`,
+        title: `Active Duty: ${sched.areaName}`,
+        description: `${currOcc.dayName} • ${formatTimeSlotLabel(sched.startTime)} – ${formatTimeSlotLabel(sched.endTime)}`,
         tone: 'mustard',
         onClick: () => {
           setDutyScheduleTab(sched.dayGroup);
           setShowDutyScheduleModal(true);
         },
       });
-
-      dutyStatus.allWeeklyShifts
-        .filter((s) => s.id !== sched.id)
-        .slice(0, 4)
-        .forEach((s) => {
-          list.push({
-            id: `upcoming-duty-${s.id}`,
-            title: `Assigned Rotation: ${s.areaName} (${DAY_GROUP_LABELS[s.dayGroup].shortDays})`,
-            description: `Next Assigned Area: ${s.areaName} • Time: ${formatTimeSlotLabel(
-              s.startTime
-            )} – ${formatTimeSlotLabel(s.endTime)} • Day of Week: ${DAY_GROUP_LABELS[s.dayGroup].days.join(' / ')} (${s.dayGroup})`,
-            tone: 'sage',
-            onClick: () => {
-              setDutyScheduleTab(s.dayGroup);
-              setShowDutyScheduleModal(true);
-            },
-          });
-        });
+    }
+    if (dutyStatus.upcomingShiftOccurrence) {
+      const nextOcc = dutyStatus.upcomingShiftOccurrence;
+      const sched = nextOcc.assignment;
+      const dayLabel = nextOcc.isToday
+        ? 'Today'
+        : nextOcc.isTomorrow
+        ? 'Tomorrow'
+        : nextOcc.dayName;
+      list.push({
+        id: `next-duty-${sched.id}-${nextOcc.date}`,
+        title: `Next Duty: ${sched.areaName}`,
+        description: `${dayLabel} • ${formatTimeSlotLabel(sched.startTime)} – ${formatTimeSlotLabel(sched.endTime)}`,
+        tone: dutyStatus.currentShiftOccurrence ? 'sage' : 'mustard',
+        onClick: () => {
+          setDutyScheduleTab(sched.dayGroup);
+          setShowDutyScheduleModal(true);
+        },
+      });
     }
     if (myActiveSession && activeArea) {
       list.push({
         id: 'active-session',
-        title: `Monitoring ${activeArea.name}`,
-        description: `${myActiveSession.records_submitted} count(s) submitted in this session.`,
+        title: `Monitoring: ${activeArea.name}`,
+        description: `${myActiveSession.records_submitted} count(s) submitted`,
         tone: 'sage',
         onClick: () => setViewMode('session'),
       });
@@ -1736,8 +1730,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     if (todayMissingList.length > 0) {
       list.push({
         id: 'missing-today',
-        title: `${todayMissingList.length} Missing Interval(s) Today`,
-        description: 'Click to view unrecorded 30-minute intervals.',
+        title: `${todayMissingList.length} Missing Interval${todayMissingList.length === 1 ? '' : 's'} Today`,
+        description: 'View unrecorded 30-minute intervals.',
         tone: 'mustard',
         onClick: () => setViewMode('history'),
       });
