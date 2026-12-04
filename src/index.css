@@ -156,27 +156,27 @@
 }
 
 .worm-tip-crawl {
-  animation: wormInchBody 1.35s ease-in-out infinite;
+  animation: wormInchBody 3.4s ease-in-out infinite;
   transform-origin: right center;
 }
 
 .worm-seg-1 {
-  animation: wormSegWave 1.35s ease-in-out infinite;
+  animation: wormSegWave 3.4s ease-in-out infinite;
   animation-delay: 0s;
 }
 
 .worm-seg-2 {
-  animation: wormSegWave 1.35s ease-in-out infinite;
-  animation-delay: 0.16s;
+  animation: wormSegWave 3.4s ease-in-out infinite;
+  animation-delay: 0.4s;
 }
 
 .worm-seg-3 {
-  animation: wormSegWave 1.35s ease-in-out infinite;
-  animation-delay: 0.32s;
+  animation: wormSegWave 3.4s ease-in-out infinite;
+  animation-delay: 0.8s;
 }
 
 .worm-head {
-  animation: wormHeadStretch 1.35s ease-in-out infinite;
+  animation: wormHeadStretch 3.4s ease-in-out infinite;
 }
 
 @keyframes wormMouthChomp {
@@ -212,22 +212,22 @@
 }
 
 .worm-eating .worm-head {
-  animation: wormEatBob 0.36s ease-in-out infinite;
+  animation: wormEatBob 0.65s ease-in-out infinite;
   transform-origin: 18px 7px;
 }
 
 .worm-mouth {
   transform-origin: 21.6px 8px;
   transform: scaleY(0.15);
-  transition: transform 0.15s ease;
+  transition: transform 0.2s ease;
 }
 
 .worm-eating .worm-mouth {
-  animation: wormMouthChomp 0.36s ease-in-out infinite;
+  animation: wormMouthChomp 0.65s ease-in-out infinite;
 }
 
 .worm-food-chomp {
-  animation: foodChompNibble 0.36s ease-in-out infinite;
+  animation: foodChompNibble 0.65s ease-in-out infinite;
 }
 
 .literary-card {
