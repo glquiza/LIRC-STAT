@@ -2508,6 +2508,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           setClosedDaysOfWeek(updatedDays);
           handleGenerateReport({ persistLog: false });
         }}
+        temporaryHourClosures={temporaryHourClosures}
+        onTemporaryHourClosuresUpdated={(updatedHours) => {
+          setTemporaryHourClosures(updatedHours);
+          handleGenerateReport({ persistLog: false });
+        }}
         onNotify={showToast}
         todayDate={todayDate}
       />

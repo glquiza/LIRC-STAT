@@ -25,6 +25,7 @@ import { supabase } from '../lib/supabase';
 import { TimeSlotDefinition, UserProfile } from '../types/lirc';
 import {
   fetchTimeSlots,
+  formatTime12Hour,
   getOperatingHoursWindow,
   getTimeSlotsFromCache,
   subscribeToTimeSlotChanges,
@@ -34,14 +35,17 @@ import {
   DAY_OF_WEEK_NAMES,
   fetchCalendarActivities,
   fetchClosedDaysOfWeek,
+  fetchTemporaryHourClosures,
   formatActivityTimeRange,
   getClosedDaysOfWeekFromCache,
+  getTemporaryHourClosuresFromCache,
   isDayOfWeekClosed,
   isSundayDate,
   OPERATING_WEEKDAYS,
   persistCalendarActivity,
   removeCalendarActivity,
   subscribeToCalendarChanges,
+  TemporaryHourClosure,
   toggleClosedDayOfWeek,
 } from '../utils/calendarActivities';
 import { formatShortDate } from '../utils/statistics';
@@ -57,7 +61,26 @@ interface CalendarActivitiesModalProps {
   onNotify?: (type: 'success' | 'error', message: string) => void;
   closedDaysOfWeek?: number[];
   onClosedDaysUpdated?: (updated: number[]) => void;
+  temporaryHourClosures?: TemporaryHourClosure[];
+  onTemporaryHourClosuresUpdated?: (updated: TemporaryHourClosure[]) => void;
 }
+
+const formatHourClosureRange = (closure: TemporaryHourClosure): string =>
+  `${formatTime12Hour(closure.startTime)} - ${formatTime12Hour(closure.endTime)}`;
+
+const getActiveHourClosuresForDate = (
+  dateStr: string,
+  closures: TemporaryHourClosure[]
+): TemporaryHourClosure[] => {
+  if (!dateStr || !dateStr.includes('-')) return [];
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return [];
+  const dow = new Date(y, m - 1, d).getDay();
+  if (dow === 0) return [];
+  return closures.filter(
+    (c) => c.isActive && c.dayOfWeek === dow && (!c.effectiveDate || dateStr >= c.effectiveDate)
+  );
+};
 
 const MONTH_NAMES = [
   'January',
@@ -86,17 +109,30 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
   onNotify,
   closedDaysOfWeek,
   onClosedDaysUpdated,
+  temporaryHourClosures,
+  onTemporaryHourClosuresUpdated,
 }) => {
   const isLibrarian = profile.role === 'librarian';
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const onHourClosuresUpdatedRef = useRef(onTemporaryHourClosuresUpdated);
+  onHourClosuresUpdatedRef.current = onTemporaryHourClosuresUpdated;
 
   // Closed weekdays state (e.g. [1] = every Monday closed)
   const [closedDays, setClosedDays] = useState<number[]>(() => closedDaysOfWeek ?? getClosedDaysOfWeekFromCache());
   const [togglingDay, setTogglingDay] = useState<number | null>(null);
 
+  // Temporary Hour Closures state (e.g. Every Friday 12:00 PM - 6:00 PM)
+  const [hourClosures, setHourClosures] = useState<TemporaryHourClosure[]>(
+    () => temporaryHourClosures ?? getTemporaryHourClosuresFromCache()
+  );
+
   useEffect(() => {
     if (closedDaysOfWeek) setClosedDays(closedDaysOfWeek);
   }, [closedDaysOfWeek]);
+
+  useEffect(() => {
+    if (temporaryHourClosures) setHourClosures(temporaryHourClosures);
+  }, [temporaryHourClosures]);
 
   // Parse today's year and month
   const [initYear, initMonth] = useMemo(() => {
@@ -159,7 +195,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
   useEffect(() => {
     if (!isOpen) return;
 
-    // Immediately fetch latest authoritative activities & closed weekdays upon modal open
+    // Immediately fetch latest authoritative activities, closed weekdays & temporary hour closures upon modal open
     fetchCalendarActivities(supabase).then((fresh) => {
       onActivitiesUpdated(fresh);
     });
@@ -167,13 +203,21 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       setClosedDays(freshClosed);
       onClosedDaysUpdated?.(freshClosed);
     });
+    fetchTemporaryHourClosures(supabase).then((freshHours) => {
+      setHourClosures(freshHours);
+      onHourClosuresUpdatedRef.current?.(freshHours);
+    });
 
-    // Subscribe to cross-tab BroadcastChannel & Supabase Realtime changes
-    const unsubscribe = subscribeToCalendarChanges(supabase, (fresh, freshClosed) => {
+    // Subscribe to cross-tab BroadcastChannel, same-tab events & Supabase Realtime changes
+    const unsubscribe = subscribeToCalendarChanges(supabase, (fresh, freshClosed, freshHours) => {
       onActivitiesUpdated(fresh);
       if (freshClosed) {
         setClosedDays(freshClosed);
         onClosedDaysUpdated?.(freshClosed);
+      }
+      if (freshHours) {
+        setHourClosures(freshHours);
+        onHourClosuresUpdatedRef.current?.(freshHours);
       }
     });
 
@@ -185,6 +229,10 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       fetchClosedDaysOfWeek(supabase).then((freshClosed) => {
         setClosedDays(freshClosed);
         onClosedDaysUpdated?.(freshClosed);
+      });
+      fetchTemporaryHourClosures(supabase).then((freshHours) => {
+        setHourClosures(freshHours);
+        onHourClosuresUpdatedRef.current?.(freshHours);
       });
     }, 3500);
 
@@ -269,6 +317,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
 
   const operatingWindow = useMemo(() => getOperatingHoursWindow(timeSlots), [timeSlots]);
 
+  const activeHourClosures = useMemo(
+    () => hourClosures.filter((c) => c.isActive),
+    [hourClosures]
+  );
+
   // Generate the 35 or 42 grid cells for the huge calendar
   const calendarCells = useMemo(() => {
     const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
@@ -286,6 +339,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       isWeekdayClosed: boolean;
       weekdayName: string;
       activities: CalendarActivity[];
+      hourClosures: TemporaryHourClosure[];
       isWholeDay: boolean;
     }[] = [];
 
@@ -306,6 +360,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       const prevY = viewMonth === 0 ? viewYear - 1 : viewYear;
       const dateStr = `${prevY}-${String(prevM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayActs = activities.filter((a) => a.date === dateStr);
+      const dayHourClosures = getActiveHourClosuresForDate(dateStr, hourClosures);
       const { isWeekdayClosed, weekdayName } = getCellClosure(dateStr);
       cells.push({
         dateStr,
@@ -317,6 +372,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         isWeekdayClosed,
         weekdayName,
         activities: dayActs,
+        hourClosures: dayHourClosures,
         isWholeDay: dayActs.some((a) => a.isWholeDay),
       });
     }
@@ -325,6 +381,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
     for (let d = 1; d <= daysInCurrentMonth; d++) {
       const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayActs = activities.filter((a) => a.date === dateStr);
+      const dayHourClosures = getActiveHourClosuresForDate(dateStr, hourClosures);
       const { isWeekdayClosed, weekdayName } = getCellClosure(dateStr);
       cells.push({
         dateStr,
@@ -336,6 +393,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         isWeekdayClosed,
         weekdayName,
         activities: dayActs,
+        hourClosures: dayHourClosures,
         isWholeDay: dayActs.some((a) => a.isWholeDay),
       });
     }
@@ -348,6 +406,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       const nextY = viewMonth === 11 ? viewYear + 1 : viewYear;
       const dateStr = `${nextY}-${String(nextM + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const dayActs = activities.filter((a) => a.date === dateStr);
+      const dayHourClosures = getActiveHourClosuresForDate(dateStr, hourClosures);
       const { isWeekdayClosed, weekdayName } = getCellClosure(dateStr);
       cells.push({
         dateStr,
@@ -359,12 +418,13 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         isWeekdayClosed,
         weekdayName,
         activities: dayActs,
+        hourClosures: dayHourClosures,
         isWholeDay: dayActs.some((a) => a.isWholeDay),
       });
     }
 
     return cells;
-  }, [viewYear, viewMonth, activities, todayDate, selectedDate, closedDays]);
+  }, [viewYear, viewMonth, activities, todayDate, selectedDate, closedDays, hourClosures]);
 
   // Click on any day cell
   const handleSelectDay = (dateStr: string, isCurrentMonth: boolean) => {
@@ -551,6 +611,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
     return activities.filter((a) => a.date === selectedDate);
   }, [activities, selectedDate]);
 
+  // Active temporary hour closures matching the selected date
+  const selectedDateHourClosures = useMemo(() => {
+    return getActiveHourClosuresForDate(selectedDate, hourClosures);
+  }, [selectedDate, hourClosures]);
+
   // Formatted date label for selected day
   const selectedDateFullLabel = useMemo(() => {
     if (!selectedDate || !selectedDate.includes('-')) return selectedDate;
@@ -734,6 +799,30 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
           </div>
         )}
 
+        {activeHourClosures.length > 0 && (
+          <div className="px-4 sm:px-6 py-2 border-b border-[#E6D7C3] dark:border-[#383028] bg-[#FFFBF2] dark:bg-[#231B0E] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="w-2 h-2 rounded-full bg-[#D99B26] animate-pulse shrink-0" />
+              <span className="font-heading font-bold text-[#9A6304] dark:text-[#F5D075]">
+                Temporary Hour Closures Active ({activeHourClosures.length}):
+              </span>
+              <span className="text-[#6E665E] dark:text-[#A6998C]">
+                {activeHourClosures
+                  .map(
+                    (c) =>
+                      `Every ${c.dayName || DAY_OF_WEEK_NAMES[c.dayOfWeek]} (${formatHourClosureRange(c)})${
+                        c.reason ? ` — ${c.reason}` : ''
+                      }`
+                  )
+                  .join(' • ')}
+              </span>
+            </div>
+            <span className="text-[11px] text-[#9A6304] dark:text-[#F5D075] font-medium hidden sm:inline">
+              Managed in Advanced Settings
+            </span>
+          </div>
+        )}
+
         {/* =====================================================================
             CALENDAR BODY: HUGE GRID (LEFT) + DAY INSPECTOR / EDITOR (RIGHT)
         ===================================================================== */}
@@ -777,6 +866,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                 <div className="grid grid-cols-7 gap-1 sm:gap-2 flex-1 auto-rows-fr">
                   {calendarCells.map((cell) => {
                     const hasActs = cell.activities.length > 0;
+                    const hasHourClosures = !cell.isWeekdayClosed && cell.hourClosures.length > 0;
                     return (
                       <button
                         type="button"
@@ -829,7 +919,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                               </span>
                             ) : null}
                             {/* Suspension Indicator Dots */}
-                            {hasActs && (
+                            {(hasActs || hasHourClosures) && (
                               <span className="hidden sm:flex items-center gap-1">
                                 {cell.isWholeDay ? (
                                   <span className="w-2 h-2 rounded-full bg-[#A83232] animate-pulse" title="Whole Day Suspension" />
@@ -868,6 +958,22 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                             </div>
                           ))}
 
+                          {hasHourClosures &&
+                            cell.hourClosures
+                              .slice(0, cell.activities.length > 0 ? 1 : 2)
+                              .map((hc) => (
+                                <div
+                                  key={hc.id}
+                                  className="hidden sm:flex items-center gap-1 truncate px-1.5 py-0.5 rounded-md text-[10px] font-semibold leading-tight bg-[#FEF9EC] dark:bg-[#2C2210] text-[#9A6304] dark:text-[#F5D075] border border-[#E7B84B]/50"
+                                  title={`Temporary Hour Closure: ${hc.reason || 'Closed Hours'} (${formatHourClosureRange(hc)})`}
+                                >
+                                  <span className="shrink-0">⏱</span>
+                                  <span className="truncate">
+                                    {hc.reason ? `${hc.reason} (${formatHourClosureRange(hc)})` : formatHourClosureRange(hc)}
+                                  </span>
+                                </div>
+                              ))}
+
                           {cell.activities.length > 2 && (
                             <div className="hidden sm:block text-[9px] font-bold text-[#6E665E] dark:text-[#A6998C] px-1">
                               +{cell.activities.length - 2} more
@@ -886,11 +992,19 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                                 title={act.title}
                               />
                             ))}
+                            {hasHourClosures &&
+                              cell.hourClosures.map((hc) => (
+                                <span
+                                  key={hc.id}
+                                  className="w-1.5 h-1.5 rounded-full bg-[#E7B84B]"
+                                  title={`${hc.reason || 'Hour Closure'} (${formatHourClosureRange(hc)})`}
+                                />
+                              ))}
                           </div>
                         </div>
 
                         {/* Subtle Librarian Add Hint on Hover */}
-                        {isLibrarian && !hasActs && !cell.isSunday && !cell.isWeekdayClosed && (
+                        {isLibrarian && !hasActs && !hasHourClosures && !cell.isSunday && !cell.isWeekdayClosed && (
                           <div className="text-[10px] text-[#A83232] dark:text-[#E25D5D] opacity-0 group-hover:opacity-100 transition-opacity font-semibold pt-0.5 text-right w-full hidden sm:block">
                             + Add
                           </div>
@@ -1172,6 +1286,51 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                         </div>
                       )}
 
+                      {selectedDateHourClosures.length > 0 && (
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-[#9A6304] dark:text-[#F5D075] inline-flex items-center gap-1.5">
+                              <Clock className="w-3.5 h-3.5" />
+                              {selectedDateHourClosures.length} Recurring Hour Closure(s)
+                            </span>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] dark:bg-[#2C2210] text-[#9A6304] dark:text-[#F5D075] border border-[#E7B84B]/40">
+                              Advanced Settings
+                            </span>
+                          </div>
+                          {selectedDateHourClosures.map((hc) => (
+                            <div
+                              key={hc.id}
+                              className="p-3.5 rounded-2xl bg-[#FFFBF2] dark:bg-[#231B0E] border border-[#E7B84B]/50 dark:border-[#5C4518] space-y-2 shadow-2xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#925E04] dark:text-[#F5D075]">
+                                      ⏱ Partial Hour Exclusion
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-[#6E665E] dark:text-[#A6998C]">
+                                      Every {hc.dayName || DAY_OF_WEEK_NAMES[hc.dayOfWeek]}
+                                    </span>
+                                  </div>
+                                  <h5 className="text-sm font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                                    {hc.reason || 'Temporary Hour Closure'}
+                                  </h5>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 text-xs font-semibold text-[#9A6304] dark:text-[#F5D075]">
+                                <Clock className="w-3.5 h-3.5 shrink-0" />
+                                <span>{formatHourClosureRange(hc)}</span>
+                              </div>
+                              {hc.effectiveDate && (
+                                <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C]">
+                                  Effective starting {formatShortDate(hc.effectiveDate)} • Intervals in this window are automatically excluded from missing logs and statistics.
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {selectedDateActivities.length === 0 ? (
                         isSundayDate(selectedDate) ? (
                           <div className="p-6 text-center rounded-2xl bg-[#FAF5EE] dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] space-y-3">
@@ -1194,7 +1353,18 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                               <span>Regular weekly non-working day</span>
                             </div>
                           </div>
-                        ) : isDayOfWeekClosed(selectedDate, closedDays) ? null : (
+                        ) : isDayOfWeekClosed(selectedDate, closedDays) ? null : selectedDateHourClosures.length > 0 ? (
+                          isLibrarian ? (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCreateForm(selectedDate)}
+                              className="w-full py-2.5 px-3 rounded-xl border border-dashed border-[#A83232]/40 hover:border-[#A83232] hover:bg-[#FDF3F3] dark:hover:bg-[#331717]/40 text-[#A83232] dark:text-[#F5A3A3] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Declare Additional Suspension for this Day</span>
+                            </button>
+                          ) : null
+                        ) : (
                           <div className="p-6 text-center rounded-2xl bg-[#FAF5EE] dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] space-y-2">
                             <CheckCircle2 className="w-8 h-8 text-[#71865A] mx-auto opacity-70" />
                             <div className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE]">
@@ -1357,6 +1527,43 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* RECURRING TEMPORARY HOUR CLOSURES ACTIVE BANNER */}
+              {activeHourClosures.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-[#FFFBF2] dark:bg-[#231B0E] border border-[#E7B84B]/50 dark:border-[#5C4518] flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Clock className="w-5 h-5 text-[#9A6304] dark:text-[#F5D075] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div className="text-xs font-bold text-[#9A6304] dark:text-[#F5D075]">
+                        Temporary Hour Closures Active ({activeHourClosures.length})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeHourClosures.map((hc) => (
+                          <span
+                            key={hc.id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FEF9EC] dark:bg-[#2C2210] border border-[#E7B84B]/40 text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075]"
+                          >
+                            <span>Every {hc.dayName || DAY_OF_WEEK_NAMES[hc.dayOfWeek]}</span>
+                            <span>•</span>
+                            <span>{formatHourClosureRange(hc)}</span>
+                            {hc.reason && (
+                              <>
+                                <span>•</span>
+                                <span>{hc.reason}</span>
+                              </>
+                            )}
+                            {hc.effectiveDate && (
+                              <span className="text-[10px] opacity-80">
+                                (from {formatShortDate(hc.effectiveDate)})
+                              </span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 

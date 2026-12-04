@@ -70,11 +70,14 @@ import {
   CalendarActivity,
   fetchCalendarActivities,
   fetchClosedDaysOfWeek,
+  fetchTemporaryHourClosures,
   formatActivityTimeRange,
   getClosedDaysOfWeekFromCache,
+  getTemporaryHourClosuresFromCache,
   isDateWholeDaySuspended,
   isSlotExcludedByCalendar,
   subscribeToCalendarChanges,
+  TemporaryHourClosure,
 } from '../utils/calendarActivities';
 import { CalendarActivitiesModal } from './CalendarActivitiesModal';
 import { ViolatorsLogbook } from './ViolatorsLogbook';
@@ -244,6 +247,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [lastNotifiedScheduleKey, setLastNotifiedScheduleKey] = useState<string>('');
   const [calendarActivities, setCalendarActivities] = useState<CalendarActivity[]>([]);
   const [closedDaysOfWeek, setClosedDaysOfWeek] = useState<number[]>(() => getClosedDaysOfWeekFromCache());
+  const [temporaryHourClosures, setTemporaryHourClosures] = useState<TemporaryHourClosure[]>(() =>
+    getTemporaryHourClosuresFromCache()
+  );
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
 
   // Active recording form
@@ -569,7 +575,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   const loadDashboardData = useCallback(async (silent = false) => {
     if (!silent) setLoadingDashboard(true);
-    const [sessionsRes, todayRecsRes, myCountRes, logsRes, profileRes, calList, closedList] = await Promise.all([
+    const [sessionsRes, todayRecsRes, myCountRes, logsRes, profileRes, calList, closedList, hoursList] = await Promise.all([
       supabase
         .from('monitoring_sessions')
         .select('*')
@@ -597,6 +603,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         .maybeSingle(),
       fetchCalendarActivities(supabase),
       fetchClosedDaysOfWeek(supabase),
+      fetchTemporaryHourClosures(supabase),
     ]);
 
     if (calList) {
@@ -604,6 +611,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     }
     if (closedList) {
       setClosedDaysOfWeek(closedList);
+    }
+    if (hoursList) {
+      setTemporaryHourClosures(hoursList);
     }
 
     if (!profileRes.error && profileRes.data) {
@@ -671,9 +681,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   // Real-time synchronization of calendar suspensions & activities for the Student Assistant
   useEffect(() => {
-    const unsubscribe = subscribeToCalendarChanges(supabase, (fresh, freshClosed) => {
+    const unsubscribe = subscribeToCalendarChanges(supabase, (fresh, freshClosed, freshHours) => {
       setCalendarActivities(fresh);
       if (freshClosed) setClosedDaysOfWeek(freshClosed);
+      if (freshHours) setTemporaryHourClosures(freshHours);
     });
 
     const unsubViolations = subscribeToViolations(supabase, () => {
@@ -4510,6 +4521,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         onActivitiesUpdated={(updated) => setCalendarActivities(updated)}
         closedDaysOfWeek={closedDaysOfWeek}
         onClosedDaysUpdated={(updated) => setClosedDaysOfWeek(updated)}
+        temporaryHourClosures={temporaryHourClosures}
+        onTemporaryHourClosuresUpdated={(updated) => setTemporaryHourClosures(updated)}
         todayDate={todayDate}
       />
 

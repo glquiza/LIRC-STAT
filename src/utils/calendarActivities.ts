@@ -137,11 +137,20 @@ const INITIAL_DELETED_BLACKLIST = [
   'test',
 ];
 
+export const CALENDAR_DOM_EVENT = 'lirc-calendar-updated';
+
 /**
- * Broadcasts a calendar update or deletion across all active browser tabs/windows.
+ * Broadcasts a calendar update or deletion across all active components (same tab and cross-tab).
  */
 export function broadcastCalendarChange(type: 'UPDATE' | 'DELETE', payload?: any) {
   if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent(CALENDAR_DOM_EVENT, { detail: { type, payload, timestamp: Date.now() } })
+    );
+  } catch {
+    // ignore if unsupported
+  }
   try {
     const bc = new BroadcastChannel(CALENDAR_BROADCAST_CHANNEL);
     bc.postMessage({ type, payload, timestamp: Date.now() });
@@ -242,12 +251,19 @@ export function subscribeToCalendarChanges(
   };
   window.addEventListener('focus', handleFocus);
 
+  // 5. Same-tab CustomEvent listener (BroadcastChannel only notifies other tabs)
+  const handleDomEvent = () => {
+    refresh();
+  };
+  window.addEventListener(CALENDAR_DOM_EVENT, handleDomEvent);
+
   return () => {
     isMounted = false;
     supabase.removeChannel(channel);
     bc?.close();
     window.removeEventListener('storage', handleStorage);
     window.removeEventListener('focus', handleFocus);
+    window.removeEventListener(CALENDAR_DOM_EVENT, handleDomEvent);
   };
 }
 
