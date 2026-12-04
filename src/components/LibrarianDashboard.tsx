@@ -48,7 +48,6 @@ import {
   MonitoringSession,
   OccupancyRecord,
   ReportPeriodType,
-  SavedReport,
   ServerClock,
   TimeSlotDefinition,
   UserProfile,
@@ -57,7 +56,6 @@ import {
   computeStatisticalReport,
   formatShortDate,
   formatSlotRangeLabel,
-  formatTimestampPHT,
   getDayOfWeekName,
   getExpectedSlotsForDate,
   getLiteraryAreaColor,
@@ -343,7 +341,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   const [exportingWord, setExportingWord] = useState<boolean>(false);
   const [exportDropdownOpen, setExportDropdownOpen] = useState<boolean>(false);
   const exportDropdownRef = useRef<HTMLDivElement | null>(null);
-  const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [reportTableTab, setReportTableTab] = useState<
     'areas' | 'hourly' | 'daily' | 'monthly' | 'slots'
   >('areas');
@@ -446,15 +443,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     setLoadingDaily(false);
   }, [selectedDate, todayDate, sortedAreas, serverClock, liveIsOperatingHours, timeSlots]);
 
-  const fetchSavedReports = useCallback(async () => {
-    const { data } = await supabase
-      .from('saved_reports')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(6);
-    if (data) setSavedReports(data as SavedReport[]);
-  }, []);
-
   const handleGenerateReport = useCallback(
     async (opts?: {
       mode?: ReportPeriodType;
@@ -552,7 +540,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
             },
           }),
         ]);
-        fetchSavedReports();
         showToast('success', `Report ready for ${computed.periodLabel}.`);
       }
     },
@@ -572,7 +559,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
       timeSlots,
       profile.id,
       profile.full_name,
-      fetchSavedReports,
       showToast,
     ]
   );
@@ -610,9 +596,8 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         month: reportMonth,
         persistLog: false,
       });
-      fetchSavedReports();
     }
-  }, [sortedAreas, generatedReport, handleGenerateReport, reportYear, reportMonth, fetchSavedReports]);
+  }, [sortedAreas, generatedReport, handleGenerateReport, reportYear, reportMonth]);
 
   const dailyComputed = useMemo(
     () =>
@@ -2262,51 +2247,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                   </div>
                 )}
               </div>
-
-              {/* Recent Saved Reports */}
-              {savedReports.length > 0 && (
-                <div className="literary-card p-5 no-print">
-                  <h3 className="text-base font-heading font-bold text-[#332F2B] mb-3">
-                    Recently Generated Reports
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {savedReports.map((rep) => (
-                      <button
-                        key={rep.id}
-                        type="button"
-                        onClick={() => {
-                          setReportMode(rep.report_type);
-                          setReportRangeStart(rep.start_date);
-                          setReportRangeEnd(rep.end_date);
-                          setReportSingleDate(rep.start_date);
-                          setReportYear(rep.report_year);
-                          setReportMonth(rep.report_month);
-                          handleGenerateReport({
-                            mode: rep.report_type,
-                            singleDate: rep.start_date,
-                            year: rep.report_year,
-                            month: rep.report_month,
-                            startDate: rep.start_date,
-                            endDate: rep.end_date,
-                            persistLog: false,
-                          });
-                        }}
-                        className="text-left p-3.5 rounded-xl border border-[#E6D7C3] bg-[#FAF5EE]/60 hover:border-[#A83232] hover:bg-[#F5EBDD] transition cursor-pointer"
-                      >
-                        <div className="text-xs font-semibold text-[#332F2B] truncate">
-                          {rep.report_title}
-                        </div>
-                        <div className="text-sm font-stat font-bold text-[#A83232] mt-1">
-                          {Number(rep.total_occupancy).toLocaleString()} students
-                        </div>
-                        <div className="text-[11px] font-stat text-[#6E665E] mt-0.5">
-                          {formatTimestampPHT(rep.created_at)}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
           )}
         </div>
