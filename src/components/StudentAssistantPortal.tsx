@@ -1824,10 +1824,17 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       .filter((s) => isScheduleMatchingDay(s.dayGroup, dutyScheduleTab))
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
+    const totalTabMinutes = activeTabShifts.reduce((acc, s) => {
+      const diff = parseTime24ToMinutes(s.endTime) - parseTime24ToMinutes(s.startTime);
+      return acc + Math.max(0, diff);
+    }, 0);
+    const totalHoursRounded = Math.round((totalTabMinutes / 60) * 10) / 10;
+    const isViewingTodayTab = isScheduleMatchingDay(dutyStatus.todayGroup, dutyScheduleTab);
+
     return (
       <div className="space-y-4">
-        {/* Day Group Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        {/* Day Tabs (Mon–Sat) */}
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
           {DAY_GROUPS.map((group) => {
             const isSelected = dutyScheduleTab === group;
             const groupShifts = myDutySchedules.filter((s) => isScheduleMatchingDay(s.dayGroup, group));
@@ -1843,79 +1850,131 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                 ? 'bg-[#8F4B38]'
                 : group === 'Friday'
                 ? 'bg-[#2E5A44]'
-                : 'bg-[#332F2B]';
+                : 'bg-[#332F2B] dark:bg-[#A6998C]';
 
             return (
               <button
                 key={group}
                 type="button"
                 onClick={() => setDutyScheduleTab(group)}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                className={`p-2.5 sm:p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
                   isSelected
-                    ? 'bg-white border-[#A83232] shadow-xs ring-1 ring-[#A83232]'
-                    : 'bg-white/70 border-[#D6C3A9] hover:bg-white hover:border-[#A83232]/50'
+                    ? 'bg-white dark:bg-[#241E18] border-[#A83232] shadow-xs ring-1 ring-[#A83232]'
+                    : 'bg-white/75 dark:bg-[#1B1714] border-[#D6C3A9] dark:border-[#383028] hover:bg-white dark:hover:bg-[#241E18] hover:border-[#A83232]/50'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <div className="text-xs font-bold text-[#332F2B] flex items-center gap-1.5">
-                    <span className={`w-2 h-2 rounded-full ${dotColor}`} />
-                    {DAY_GROUP_LABELS[group].shortDays}
-                    {isTodayGroup && (
-                      <span className="px-1 py-0.5 rounded text-[8px] font-bold bg-[#A83232] text-white">
-                        Today
-                      </span>
-                    )}
+                  <div className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-1.5 min-w-0">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                    <span className="sm:hidden truncate">{DAY_GROUP_LABELS[group].shortDays}</span>
+                    <span className="hidden sm:inline truncate">{group}</span>
                   </div>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold font-stat shrink-0 ${
                       groupShifts.length > 0
-                        ? 'bg-[#F1F5EE] text-[#455436] border border-[#C5D3B8]'
-                        : 'bg-[#FAF5EE] text-[#6E665E] border border-[#E6D7C3]'
+                        ? 'bg-[#F1F5EE] dark:bg-[#182414] text-[#455436] dark:text-[#B2D898] border border-[#C5D3B8] dark:border-[#3A4D2F]'
+                        : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C] border border-[#E6D7C3] dark:border-[#383028]'
                     }`}
                   >
                     {groupShifts.length}
                   </span>
                 </div>
-                <div className="text-[11px] font-semibold text-[#6E665E]">
-                  {group}
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+                    {groupShifts.length === 0
+                      ? 'Off Duty'
+                      : `${groupShifts.length} ${groupShifts.length === 1 ? 'shift' : 'shifts'}`}
+                  </span>
+                  {isTodayGroup && (
+                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide bg-[#A83232] text-white shrink-0">
+                      Today
+                    </span>
+                  )}
                 </div>
               </button>
             );
           })}
         </div>
 
-        {/* Rotation Entries for Active Tab */}
+        {/* Selected Day Summary Strip */}
+        <div className="px-3.5 py-2.5 rounded-xl bg-[#FAF5EE] dark:bg-[#221D18] border border-[#E6D7C3] dark:border-[#383028] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+              {DAY_GROUP_LABELS[dutyScheduleTab].label}
+            </span>
+            {isViewingTodayTab && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#A83232]/10 text-[#A83232] dark:text-[#F5A3A3] border border-[#A83232]/30">
+                Active Day
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 text-[11px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+            <span>
+              <strong className="text-[#332F2B] dark:text-[#F0E8DE]">{activeTabShifts.length}</strong>{' '}
+              {activeTabShifts.length === 1 ? 'Shift' : 'Shifts'}
+            </span>
+            <span>·</span>
+            <span>
+              <strong className="text-[#332F2B] dark:text-[#F0E8DE]">{totalHoursRounded}</strong> hrs total
+            </span>
+          </div>
+        </div>
+
+        {/* Chronological Shift Timeline */}
         {activeTabShifts.length === 0 ? (
-          <div className="p-8 rounded-xl border border-[#E6D7C3] bg-[#FAF5EE] text-center space-y-1.5">
-            <div className="text-sm font-heading font-bold text-[#332F2B]">
-              No Duty Rotations for {DAY_GROUP_LABELS[dutyScheduleTab].label}
+          <div className="p-8 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FAF5EE] dark:bg-[#1E1914] text-center space-y-1.5">
+            <div className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+              No Duty Shifts on {dutyScheduleTab}
             </div>
-            <p className="text-xs text-[#6E665E]">
-              The Librarian has not scheduled any rotations for you on {DAY_GROUP_LABELS[dutyScheduleTab].subLabel}.
+            <p className="text-xs text-[#6E665E] dark:text-[#A6998C]">
+              You have no library area or service station rotations scheduled for {DAY_GROUP_LABELS[dutyScheduleTab].subLabel.toLowerCase()}.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="space-y-2.5">
             {activeTabShifts.map((sched, idx) => {
               const areaObj =
                 assignableDutyAreas.find((a) => a.id === sched.areaId) || BAGGAGE_DUTY_AREA;
               const isCurrentActive =
-                dutyStatus.currentShift?.id === sched.id &&
-                dutyStatus.todayGroup === sched.dayGroup;
+                isViewingTodayTab &&
+                dutyStatus.currentShift?.id === sched.id;
+              const isNextUpcoming =
+                isViewingTodayTab &&
+                !isCurrentActive &&
+                dutyStatus.upcomingShiftOccurrence?.assignment.id === sched.id &&
+                dutyStatus.upcomingShiftOccurrence?.isToday;
+
+              const durationMins = Math.max(
+                0,
+                parseTime24ToMinutes(sched.endTime) - parseTime24ToMinutes(sched.startTime)
+              );
+              const durationHrs = Math.round((durationMins / 60) * 10) / 10;
 
               return (
                 <div
                   key={sched.id}
-                  className={`p-4 rounded-xl border transition flex flex-col justify-between gap-3 ${
+                  className={`p-3.5 sm:p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     isCurrentActive
-                      ? 'bg-[#FEF9EC] border-[#E7B84B] shadow-xs'
-                      : 'bg-white border-[#E6D7C3]'
+                      ? 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] shadow-xs ring-1 ring-[#E7B84B]/50'
+                      : 'bg-white dark:bg-[#1B1714] border-[#E6D7C3] dark:border-[#383028] hover:border-[#D6C3A9]'
                   }`}
                 >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
-                        <span className="font-stat font-bold text-xs text-[#6E665E] shrink-0">
+                  {/* Time Block Pill + Details */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 min-w-0 flex-1">
+                    {/* Time Block */}
+                    <div className="sm:w-44 shrink-0 flex sm:flex-col items-center sm:items-start justify-between gap-1 px-3 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#241E18] border border-[#E6D7C3] dark:border-[#383028]">
+                      <span className="text-xs font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] whitespace-nowrap">
+                        {formatTimeSlotLabel(sched.startTime)} – {formatTimeSlotLabel(sched.endTime)}
+                      </span>
+                      <span className="text-[10px] font-stat font-semibold text-[#6E665E] dark:text-[#A6998C]">
+                        {durationHrs} {durationHrs === 1 ? 'hr' : 'hrs'}
+                      </span>
+                    </div>
+
+                    {/* Area + Badges + Attribution */}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-stat font-bold text-xs text-[#6E665E] dark:text-[#A6998C]">
                           #{idx + 1}
                         </span>
                         <span
@@ -1924,61 +1983,69 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                             backgroundColor: areaObj.color_hex || '#A83232',
                           }}
                         />
-                        <span className="font-heading font-bold text-base text-[#332F2B] truncate max-w-[200px]" title={sched.areaName}>
+                        <span className="font-heading font-bold text-sm sm:text-base text-[#332F2B] dark:text-[#F0E8DE] truncate">
                           {sched.areaName}
                         </span>
+
+                        {sched.requiresStatistics ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F1F5EE] dark:bg-[#182414] text-[#455436] dark:text-[#B2D898] border border-[#C5D3B8] dark:border-[#3A4D2F]">
+                            <CheckCircle2 className="w-3 h-3 text-[#71865A]" />
+                            Stats Required
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#FEF9EC] dark:bg-[#2A2212] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/60">
+                            Service Station · No Stats
+                          </span>
+                        )}
+
+                        {isCurrentActive && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#A83232] text-white">
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            Active Now
+                          </span>
+                        )}
+                        {isNextUpcoming && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#7D5B06] text-white">
+                            Up Next
+                          </span>
+                        )}
                       </div>
 
-                      {isCurrentActive && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#A83232] text-white shrink-0">
-                          Active Duty Now
-                        </span>
+                      {sched.notes && (
+                        <p className="text-xs text-[#332F2B] dark:text-[#DCD5C9] leading-snug">
+                          <strong>Note:</strong> {sched.notes}
+                        </p>
                       )}
-                    </div>
 
-                    <div className="text-xs font-stat text-[#332F2B] flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5">
-                      <span className="px-2.5 py-0.5 rounded-md bg-[#FAF5EE] text-[#332F2B] border border-[#D6C3A9] font-semibold whitespace-nowrap">
-                        {formatTimeSlotLabel(sched.startTime)} – {formatTimeSlotLabel(sched.endTime)}
-                      </span>
-                      <span className="hidden sm:inline">·</span>
-                      {sched.requiresStatistics ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F1F5EE] text-[#455436] border border-[#C5D3B8] whitespace-nowrap">
-                          <CheckCircle2 className="w-3 h-3 text-[#71865A]" />
-                          Stats Required
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#FEF9EC] text-[#7D5B06] border border-[#E7B84B] whitespace-normal sm:whitespace-nowrap">
-                          {sched.areaName} (No Stats Required)
-                        </span>
-                      )}
-                    </div>
-
-                    {!sched.requiresStatistics ? (
-                      <div className="text-xs text-[#7D5B06] bg-[#FAF5EE] px-3 py-1.5 rounded-lg border border-[#E6D7C3] mt-1.5 font-medium leading-relaxed">
-                        <strong>{sched.areaName}:</strong> Statistics not required.
+                      <div className="text-[11px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+                        Assigned by <strong className="text-[#332F2B] dark:text-[#DCD5C9]">{sched.updatedBy}</strong> ·{' '}
+                        {formatTimestampPHT(sched.updatedAt)}
                       </div>
-                    ) : sched.notes ? (
-                      <div className="text-xs text-[#332F2B] bg-[#FAF5EE] px-3 py-1.5 rounded-lg border border-[#E6D7C3] mt-1.5 leading-relaxed">
-                        <strong>Note:</strong> {sched.notes}
-                      </div>
-                    ) : null}
-
-                    <div className="text-[11px] font-stat text-[#6E665E] pt-0.5">
-                      Assigned by <strong>{sched.updatedBy}</strong> on{' '}
-                      {formatTimestampPHT(sched.updatedAt)}
                     </div>
                   </div>
 
-                  {sched.requiresStatistics && areaObj.id > 0 && (
-                    <div className="pt-2 border-t border-[#E6D7C3]/60 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectArea(areaObj)}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-2xs"
-                      >
-                        Report to {areaObj.name}
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
+                  {/* Action only on Today's Shifts */}
+                  {isViewingTodayTab && areaObj.id > 0 && (
+                    <div className="shrink-0 flex justify-end">
+                      {sched.requiresStatistics ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectArea(areaObj)}
+                          className="px-3.5 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-2xs whitespace-nowrap"
+                        >
+                          <span>Report to {areaObj.name}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleEnterStationArea(areaObj)}
+                          className="px-3.5 py-2 rounded-xl bg-[#71865A] hover:bg-[#5E704A] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-2xs whitespace-nowrap"
+                        >
+                          <span>Enter Station</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1987,13 +2054,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           </div>
         )}
 
-        <div className="p-3.5 rounded-xl bg-[#FAF5EE] border border-[#E6D7C3] flex items-center justify-between text-xs text-[#6E665E]">
-          <div className="flex items-center gap-2">
-            <Lock className="w-3.5 h-3.5 text-[#A83232] shrink-0" />
-            <span>
-              Schedules are managed by the Librarian.
-            </span>
-          </div>
+        <div className="px-3.5 py-2.5 rounded-xl bg-[#FAF5EE] dark:bg-[#221D18] border border-[#E6D7C3] dark:border-[#383028] flex items-center gap-2 text-xs text-[#6E665E] dark:text-[#A6998C]">
+          <Lock className="w-3.5 h-3.5 text-[#A83232] dark:text-[#E25D5D] shrink-0" />
+          <span>Schedules are managed by the Librarian.</span>
         </div>
       </div>
     );
@@ -3011,39 +3074,34 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       =================================================================== */}
       {viewMode === 'schedule' && (
         <div className="space-y-6 animate-literary-fade">
-          <div className="literary-card p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#E6D7C3]">
+          <div className="literary-card p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#E6D7C3] dark:border-[#383028]">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#FDF3F3] border border-[#E8BDBD] flex items-center justify-center text-[#A83232] shrink-0 shadow-2xs">
+                <div className="w-10 h-10 rounded-xl bg-[#FDF3F3] dark:bg-[#2D1414] border border-[#E8BDBD] dark:border-[#5C2424] flex items-center justify-center text-[#A83232] dark:text-[#E25D5D] shrink-0 shadow-2xs">
                   <CalendarClock className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-heading font-bold text-[#332F2B]">
-                      Fixed Weekly Area Rotations
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                      Weekly Area Rotations
                     </h3>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FAF5EE] text-[#7D5B06] border border-[#E7B84B]">
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FAF5EE] dark:bg-[#2C2210] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/60">
                       Librarian Assigned
                     </span>
                   </div>
-                  <p className="text-xs text-[#6E665E]">
-                    Select a schedule pattern (MWF, TTh, Saturday) to review your assigned time slots and duty stations.
+                  <p className="text-xs text-[#6E665E] dark:text-[#A6998C] mt-0.5">
+                    Review your daily duty shifts, time blocks, and assigned stations (Monday – Saturday).
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="px-3 py-1.5 rounded-xl bg-[#FAF5EE] text-[#332F2B] border border-[#D6C3A9] text-xs font-medium font-stat">
+                <span className="px-3 py-1.5 rounded-xl bg-[#FAF5EE] dark:bg-[#241E18] text-[#332F2B] dark:text-[#F0E8DE] border border-[#D6C3A9] dark:border-[#383028] text-xs font-medium font-stat">
                   Today: <strong>{dutyStatus.todayDayName || getDayNameForDate(todayDate)}</strong>
-                  {dutyStatus.todayGroup && (
-                    <span className="ml-1.5 text-[#A83232] font-bold">
-                      ({DAY_GROUP_LABELS[dutyStatus.todayGroup].label})
-                    </span>
-                  )}
                 </span>
                 <button
                   type="button"
                   onClick={() => setViewMode('areas')}
-                  className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#F5EBDD] border border-[#D6C3A9] text-[#332F2B] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-2xs"
+                  className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-[#241E18] hover:bg-[#F5EBDD] dark:hover:bg-[#332B23] border border-[#D6C3A9] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 shadow-2xs"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   Back to Library Areas
