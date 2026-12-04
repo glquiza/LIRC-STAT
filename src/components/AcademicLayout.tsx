@@ -254,12 +254,12 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
               </>
             ) : (
               <>
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-center p-1 shadow-2xs shrink-0 group hover:scale-105 transition-transform duration-200">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-center p-1 shadow-2xs shrink-0 group hover:scale-105 transition-transform duration-200">
                     <img src="/logo.png" alt="LIRC MANAGEMENT SYSTEM Logo" className="w-full h-full object-contain" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-heading font-bold text-sm text-[#332F2B] dark:text-[#F0E8DE] leading-tight truncate">
+                    <div className="font-heading font-bold text-[12.5px] text-[#332F2B] dark:text-[#F0E8DE] leading-snug">
                       LIRC MANAGEMENT SYSTEM
                     </div>
                     <div className="text-[11px] font-medium text-[#6E665E] dark:text-[#A6998C] truncate">
@@ -474,20 +474,20 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
                     </React.Fragment>
                   ))}
                 </div>
-                <div className="flex items-baseline gap-x-2 min-w-0 overflow-hidden">
+                <div className="min-w-0 space-y-0.5">
                   <h1
-                    className="text-sm sm:text-lg md:text-xl font-heading font-bold text-[#332F2B] leading-tight truncate min-w-0"
+                    className="text-sm sm:text-base lg:text-lg font-heading font-bold text-[#332F2B] leading-snug"
                     title={pageTitle}
                   >
                     {pageTitle}
                   </h1>
                   {pageSubtitle && (
-                    <span
-                      className="hidden md:inline text-xs sm:text-sm text-[#6E665E] leading-tight truncate min-w-0"
+                    <p
+                      className="hidden md:block text-[11px] sm:text-xs text-[#6E665E] leading-tight truncate"
                       title={pageSubtitle}
                     >
-                      · {pageSubtitle}
-                    </span>
+                      {pageSubtitle}
+                    </p>
                   )}
                 </div>
               </div>
