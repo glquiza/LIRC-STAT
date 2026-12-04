@@ -121,13 +121,13 @@
 
 @keyframes wormInchBody {
   0%, 100% {
-    transform: translate(-65%, -50%) scaleX(1.06) scaleY(0.95);
+    transform: scaleX(1.04) scaleY(0.95) translateY(0px);
   }
   40% {
-    transform: translate(-55%, -58%) scaleX(0.86) scaleY(1.14);
+    transform: scaleX(0.88) scaleY(1.13) translateY(-1px);
   }
   75% {
-    transform: translate(-42%, -50%) scaleX(1.12) scaleY(0.92);
+    transform: scaleX(1.1) scaleY(0.92) translateY(0px);
   }
 }
 
@@ -157,7 +157,7 @@
 
 .worm-tip-crawl {
   animation: wormInchBody 1.35s ease-in-out infinite;
-  transform-origin: center center;
+  transform-origin: right center;
 }
 
 .worm-seg-1 {

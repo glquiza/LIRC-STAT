@@ -2407,6 +2407,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     { pct: 84, kind: 'berry' as const },
                   ];
                   const isEatingFood = foods.some((f) => Math.abs(pct - f.pct) <= 4);
+                  const eatenFoodCount = foods.filter((f) => pct > f.pct + 4).length;
+                  const extraWidth = eatenFoodCount * 5;
+                  const wormSvgWidth = 24 + extraWidth;
+                  const bodySegmentCount = 3 + eatenFoodCount;
+                  const bodyColors = [
+                    '#CEFA52',
+                    '#C3F144',
+                    '#B8E638',
+                    '#A8E02E',
+                    '#9ED926',
+                    '#91CE20',
+                    '#84C419',
+                  ];
 
                   return (
                 <div className="relative w-full h-2.5 pr-1">
@@ -2491,60 +2504,59 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                       <ellipse cx="11.5" cy="11.5" rx="4.8" ry="4.2" fill="#17110D" />
                     </svg>
                   </div>
-                  {/* Animated crawling worm tip heading into the cave */}
+                  {/* Animated crawling worm tip that grows longer with each eaten food */}
                   <div
-                    className={`pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 worm-tip-crawl ${
+                    className={`pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 ${
                       isEatingFood ? 'worm-eating' : ''
                     }`}
                     style={{
-                      left: `clamp(10px, ${pct}%, calc(100% - 10px))`,
+                      left: `clamp(16px, ${pct}%, calc(100% - 4px))`,
+                      transform: 'translate(calc(-100% + 5px), -50%)',
                     }}
                     aria-hidden="true"
                   >
                     <svg
-                      width="24"
+                      width={wormSvgWidth}
                       height="14"
-                      viewBox="0 0 24 14"
+                      viewBox={`0 0 ${wormSvgWidth} 14`}
                       fill="none"
-                      className="overflow-visible drop-shadow-[0_1px_1px_rgba(51,47,43,0.22)]"
+                      className="overflow-visible worm-tip-crawl drop-shadow-[0_1px_1px_rgba(51,47,43,0.22)]"
                     >
-                      <circle
-                        cx="4.5"
-                        cy="7.5"
-                        r="3"
-                        className="worm-seg-1"
-                        fill="#B8E638"
-                      />
-                      <circle
-                        cx="9.5"
-                        cy="7"
-                        r="3.3"
-                        className="worm-seg-2"
-                        fill="#9ED926"
-                      />
-                      <circle
-                        cx="14.5"
-                        cy="7.2"
-                        r="3.2"
-                        className="worm-seg-3"
-                        fill="#84C419"
-                      />
-                      <g className="worm-head">
-                        <ellipse
-                          cx="19.2"
-                          cy="7.2"
-                          rx="3.6"
-                          ry="3.2"
-                          fill="#6DAE11"
-                        />
-                        <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
-                        <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
-                        {/* Tiny chomping mouth animates when reaching a food item */}
-                        <path
-                          d="M20.3 8.1 L22.9 7.2 L22.9 9.1 Z"
-                          className="worm-mouth"
-                          fill="#1E1410"
-                        />
+                      {Array.from({ length: bodySegmentCount }).map((_, segIdx) => {
+                        const colorStart = Math.max(0, bodyColors.length - bodySegmentCount);
+                        const segColor = bodyColors[Math.min(bodyColors.length - 1, colorStart + segIdx)];
+                        const isTail = segIdx === 0;
+                        const radius = isTail ? 2.8 : segIdx % 2 === 1 ? 3.3 : 3.15;
+                        const cy = segIdx % 2 === 1 ? 7 : 7.35;
+                        return (
+                          <circle
+                            key={segIdx}
+                            cx={4.5 + segIdx * 5}
+                            cy={cy}
+                            r={radius}
+                            className={`worm-seg-${(segIdx % 3) + 1}`}
+                            fill={segColor}
+                          />
+                        );
+                      })}
+                      <g transform={`translate(${extraWidth}, 0)`}>
+                        <g className="worm-head">
+                          <ellipse
+                            cx="19.2"
+                            cy="7.2"
+                            rx="3.6"
+                            ry="3.2"
+                            fill="#6DAE11"
+                          />
+                          <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
+                          <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
+                          {/* Tiny chomping mouth animates when reaching a food item */}
+                          <path
+                            d="M20.3 8.1 L22.9 7.2 L22.9 9.1 Z"
+                            className="worm-mouth"
+                            fill="#1E1410"
+                          />
+                        </g>
                       </g>
                     </svg>
                   </div>
