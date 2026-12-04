@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -920,9 +921,10 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       </div>
 
       {/* Delete Confirmation Modal */}
-      {recordToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-[#1E1915] rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-[#383028] max-h-[92vh] overflow-y-auto">
+      {recordToDelete &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-[#332F2B]/65 dark:bg-black/80 backdrop-blur-[2px] animate-fade-in">
+            <div className="bg-white dark:bg-[#1E1915] rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-[#383028] max-h-[90vh] overflow-y-auto">
             <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-[#E25D5D] flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-6 h-6" />
             </div>
@@ -958,13 +960,15 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Student Assistant Add Violation Modal (if triggered via button) */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-[#1E1915] rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-[#383028] max-h-[92vh] overflow-y-auto">
+      {showAddModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-[#332F2B]/65 dark:bg-black/80 backdrop-blur-[2px] animate-fade-in">
+            <div className="bg-white dark:bg-[#1E1915] rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-[#383028] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-stone-200 dark:border-[#383028]">
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-[#A83232] dark:text-[#E25D5D]" />
@@ -1157,8 +1161,9 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 };
