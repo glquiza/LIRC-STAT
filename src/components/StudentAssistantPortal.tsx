@@ -2398,6 +2398,17 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   <span className="font-medium">Progress</span>
                   <span className="font-bold text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.progressPercent}%</span>
                 </div>
+                {(() => {
+                  const pct = intervalCountdown.progressPercent;
+                  const foods = [
+                    { pct: 20, kind: 'leaf' as const },
+                    { pct: 42, kind: 'apple' as const },
+                    { pct: 64, kind: 'crumb' as const },
+                    { pct: 84, kind: 'berry' as const },
+                  ];
+                  const isEatingFood = foods.some((f) => Math.abs(pct - f.pct) <= 4);
+
+                  return (
                 <div className="relative w-full h-2.5 pr-1">
                   <div className="w-full h-full rounded-full bg-[#EFE6D8] dark:bg-[#2C241E] overflow-hidden p-0.5">
                     <div
@@ -2408,9 +2419,64 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           ? 'bg-gradient-to-r from-[#E7B84B] to-[#A83232]'
                           : 'bg-gradient-to-r from-[#8C6514] via-[#B88728] to-[#71865A]'
                       }`}
-                      style={{ width: `${intervalCountdown.progressPercent}%` }}
+                      style={{ width: `${pct}%` }}
                     />
                   </div>
+                  {/* Small foods along the bar that get eaten as the worm passes by */}
+                  {foods.map((food) => {
+                    const isEaten = pct > food.pct + 4;
+                    const isBeingEaten = Math.abs(pct - food.pct) <= 4;
+                    if (isEaten) return null;
+
+                    return (
+                      <div
+                        key={food.pct}
+                        className={`pointer-events-none absolute top-1/2 z-[8] transition-all duration-300 ${
+                          isBeingEaten ? 'worm-food-chomp' : '-translate-x-1/2 -translate-y-1/2'
+                        }`}
+                        style={{ left: `${food.pct}%` }}
+                        aria-hidden="true"
+                      >
+                        {food.kind === 'leaf' && (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                            <path
+                              d="M2 7.5 C2 4 4.8 1.8 8.2 2.2 C8.5 5.6 6.2 8.2 2.8 8 Z"
+                              fill="#6C8C47"
+                              stroke="#445C2B"
+                              strokeWidth="0.7"
+                            />
+                            <path d="M2.5 7.5 L6.5 3.8" stroke="#D9E8C5" strokeWidth="0.7" strokeLinecap="round" />
+                          </svg>
+                        )}
+                        {food.kind === 'apple' && (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                            <circle cx="5" cy="5.8" r="3.1" fill="#C9413B" stroke="#7E211D" strokeWidth="0.6" />
+                            <path d="M5 2.6 C5.3 1.6 6.2 1.4 6.6 1.8" stroke="#6E4726" strokeWidth="0.8" strokeLinecap="round" />
+                            <ellipse cx="6.2" cy="2.5" rx="1.1" ry="0.6" fill="#71865A" />
+                          </svg>
+                        )}
+                        {food.kind === 'crumb' && (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                            <polygon
+                              points="5,1.8 7.8,3.8 6.8,7.6 3.2,7.8 2.1,4.2"
+                              fill="#E7B84B"
+                              stroke="#9C7016"
+                              strokeWidth="0.7"
+                              strokeLinejoin="round"
+                            />
+                            <circle cx="4.6" cy="4.6" r="0.6" fill="#FFF7DE" />
+                          </svg>
+                        )}
+                        {food.kind === 'berry' && (
+                          <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                            <circle cx="5" cy="5.4" r="2.9" fill="#8C3B66" stroke="#531F3A" strokeWidth="0.6" />
+                            <circle cx="4.1" cy="4.4" r="0.65" fill="#E6B8D0" />
+                            <path d="M4 2.4 L5 3.1 L6 2.4" stroke="#5D7841" strokeWidth="0.8" strokeLinecap="round" />
+                          </svg>
+                        )}
+                      </div>
+                    );
+                  })}
                   {/* Small cave background opening at the right end of the bar */}
                   <div
                     className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-[5]"
@@ -2427,9 +2493,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   </div>
                   {/* Animated crawling worm tip heading into the cave */}
                   <div
-                    className="pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 worm-tip-crawl"
+                    className={`pointer-events-none absolute top-1/2 transition-all duration-1000 z-10 worm-tip-crawl ${
+                      isEatingFood ? 'worm-eating' : ''
+                    }`}
                     style={{
-                      left: `clamp(10px, ${intervalCountdown.progressPercent}%, calc(100% - 10px))`,
+                      left: `clamp(10px, ${pct}%, calc(100% - 10px))`,
                     }}
                     aria-hidden="true"
                   >
@@ -2495,6 +2563,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         />
                         <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
                         <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
+                        {/* Tiny chomping mouth animates when reaching a food item */}
+                        <path
+                          d="M20.3 8.1 L22.9 7.2 L22.9 9.1 Z"
+                          className="worm-mouth"
+                          fill="#1E1410"
+                        />
                       </g>
                     </svg>
                   </div>
@@ -2532,6 +2606,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     </svg>
                   </div>
                 </div>
+                  );
+                })()}
               </div>
 
               {/* Countdown / Status Box */}

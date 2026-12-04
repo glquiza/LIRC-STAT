@@ -179,6 +179,57 @@
   animation: wormHeadStretch 1.35s ease-in-out infinite;
 }
 
+@keyframes wormMouthChomp {
+  0%, 100% {
+    transform: scaleY(0.15) scaleX(0.9);
+  }
+  50% {
+    transform: scaleY(1) scaleX(1.1);
+  }
+}
+
+@keyframes wormEatBob {
+  0%, 100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  25% {
+    transform: translate(1px, -1px) rotate(-6deg);
+  }
+  75% {
+    transform: translate(1.4px, 0.8px) rotate(6deg);
+  }
+}
+
+@keyframes foodChompNibble {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(0.95);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(0.55) rotate(-14deg);
+    opacity: 0.72;
+  }
+}
+
+.worm-eating .worm-head {
+  animation: wormEatBob 0.36s ease-in-out infinite;
+  transform-origin: 18px 7px;
+}
+
+.worm-mouth {
+  transform-origin: 21.6px 8px;
+  transform: scaleY(0.15);
+  transition: transform 0.15s ease;
+}
+
+.worm-eating .worm-mouth {
+  animation: wormMouthChomp 0.36s ease-in-out infinite;
+}
+
+.worm-food-chomp {
+  animation: foodChompNibble 0.36s ease-in-out infinite;
+}
+
 .literary-card {
   background: linear-gradient(165deg, #FFFFFF 0%, #FEFDFB 50%, #FAF6F0 100%);
   border: 1px solid #E6D7C3;
