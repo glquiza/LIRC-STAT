@@ -2016,11 +2016,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           <strong>Note:</strong> {sched.notes}
                         </p>
                       )}
-
-                      <div className="text-[11px] font-stat text-[#6E665E] dark:text-[#A6998C]">
-                        Assigned by <strong className="text-[#332F2B] dark:text-[#DCD5C9]">{sched.updatedBy}</strong> ·{' '}
-                        {formatTimestampPHT(sched.updatedAt)}
-                      </div>
                     </div>
                   </div>
 
@@ -4461,11 +4456,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                                     <strong>Note:</strong> {sched.notes}
                                   </div>
                                 ) : null}
-
-                                <div className="text-[11px] font-stat text-[#6E665E] pt-1">
-                                  Updated by <strong>{sched.updatedBy}</strong> on{' '}
-                                  {formatTimestampPHT(sched.updatedAt)}
-                                </div>
                               </div>
 
                               {sched.requiresStatistics && areaObj.id > 0 && (
