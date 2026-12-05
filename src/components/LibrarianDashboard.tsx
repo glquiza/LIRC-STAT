@@ -2465,7 +2465,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         isOpen={selectedReportAreaId !== null}
         areaId={selectedReportAreaId}
         report={generatedReport}
-        onSelectArea={(nextAreaId) => setSelectedReportAreaId(nextAreaId)}
         onClose={() => setSelectedReportAreaId(null)}
       />
 

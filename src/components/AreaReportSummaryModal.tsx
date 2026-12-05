@@ -20,7 +20,6 @@ interface AreaReportSummaryModalProps {
   isOpen: boolean;
   areaId: number | null;
   report: ComputedStatisticalReport | null;
-  onSelectArea: (areaId: number) => void;
   onClose: () => void;
 }
 
@@ -193,7 +192,6 @@ export const AreaReportSummaryModal: React.FC<AreaReportSummaryModalProps> = ({
   isOpen,
   areaId,
   report,
-  onSelectArea,
   onClose,
 }) => {
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -390,7 +388,7 @@ export const AreaReportSummaryModal: React.FC<AreaReportSummaryModalProps> = ({
         />
 
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-[#E6D7C3] dark:border-[#383028] bg-[#FAF5EE]/90 dark:bg-[#221D18] shrink-0 space-y-3">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#E6D7C3] dark:border-[#383028] bg-[#FAF5EE]/90 dark:bg-[#221D18] shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
@@ -430,32 +428,6 @@ export const AreaReportSummaryModal: React.FC<AreaReportSummaryModalProps> = ({
             >
               <X className="w-4 h-4" />
             </button>
-          </div>
-
-          {/* Quick Area Switcher Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {report.areaSummaries.map((s) => {
-              const sColor = getLiteraryAreaColor(s.area.code, s.area.color_hex);
-              const isSelected = s.area.id === areaSummary.area.id;
-              return (
-                <button
-                  key={s.area.id}
-                  type="button"
-                  onClick={() => onSelectArea(s.area.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 border ${
-                    isSelected
-                      ? 'bg-[#332F2B] text-white border-[#332F2B] shadow-2xs dark:bg-[#A83232] dark:border-[#A83232]'
-                      : 'bg-white dark:bg-[#181411] text-[#6E665E] dark:text-[#A6998C] border-[#E6D7C3] dark:border-[#383028] hover:border-[#A83232]/50 hover:text-[#332F2B]'
-                  }`}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: sColor }}
-                  />
-                  <span>{s.area.name}</span>
-                </button>
-              );
-            })}
           </div>
         </div>
 
