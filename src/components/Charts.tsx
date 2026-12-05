@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import { PieChart as PieChartIcon } from 'lucide-react';
 import {
   AreaStatisticalSummary,
   DailyStatisticalRow,
@@ -15,9 +16,8 @@ export const AreaComparisonChart: React.FC<{
   const maxTotal = Math.max(...areaSummaries.map((s) => s.totalOccupancy), 1);
 
   return (
-    <div className="literary-card h-full p-6 flex flex-col justify-between">
-      <div>
-        <div className="flex items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
+    <div className="literary-card p-6">
+      <div className="flex items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
         <div>
           <h3 className="text-base font-heading font-bold text-[#332F2B]">
             Occupancy by Library Area
@@ -72,7 +72,6 @@ export const AreaComparisonChart: React.FC<{
           );
         })}
       </div>
-      </div>
     </div>
   );
 };
@@ -86,8 +85,8 @@ export const HourlyOccupancyChart: React.FC<{
   const windowLabel = getOperatingHoursWindow().windowLabel;
 
   return (
-    <div className="literary-card h-full p-6 flex flex-col justify-between">
-      <div className="flex-1 flex flex-col min-h-0">
+    <div className="literary-card p-6 flex flex-col justify-between">
+      <div>
         <div className="flex flex-wrap items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
           <div>
             <h3 className="text-base font-heading font-bold text-[#332F2B]">
@@ -102,7 +101,7 @@ export const HourlyOccupancyChart: React.FC<{
           )}
         </div>
 
-        <div className="flex-1 min-h-48 flex items-stretch gap-2 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
+        <div className="h-48 flex items-end gap-2 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
           {hourlyBreakdown.map((h) => {
             const heightPct =
               h.totalOccupancy > 0 ? Math.max(8, Math.round((h.totalOccupancy / maxVal) * 100)) : 2;
@@ -110,14 +109,14 @@ export const HourlyOccupancyChart: React.FC<{
             return (
               <div
                 key={h.hourKey}
-                className="flex-1 min-w-[38px] flex flex-col justify-end items-center group"
+                className="flex-1 min-w-[38px] h-full flex flex-col justify-end items-center group"
                 title={
                   h.totalFacultyCount > 0
                     ? `${h.label}: ${h.totalOccupancy.toLocaleString()} students, ${h.totalFacultyCount.toLocaleString()} faculty (${h.averagePerSlot} avg/slot)`
                     : `${h.label}: ${h.totalOccupancy.toLocaleString()} students (${h.averagePerSlot} avg/slot)`
                 }
               >
-                <span className="text-[10px] font-stat font-bold text-[#332F2B] mb-1 text-center">
+                <span className="text-[10px] font-stat font-bold text-[#332F2B] mb-1">
                   {h.totalOccupancy > 0 ? h.totalOccupancy.toLocaleString() : '0'}
                   {h.totalFacultyCount > 0 && (
                     <span className="block text-[9px] font-semibold text-[#7D5B06]">
@@ -125,16 +124,14 @@ export const HourlyOccupancyChart: React.FC<{
                     </span>
                   )}
                 </span>
-                <div className="w-full flex-1 relative min-h-[120px]">
-                  <div
-                    className={`absolute bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[34px] rounded-t-md transition-all duration-300 ${
-                      isPeak
-                        ? 'bg-[#71865A]'
-                        : 'bg-[#A83232] group-hover:bg-[#8E2828]'
-                    }`}
-                    style={{ height: `${heightPct}%` }}
-                  />
-                </div>
+                <div
+                  className={`w-full max-w-[34px] rounded-t-md transition-all duration-300 ${
+                    isPeak
+                      ? 'bg-[#71865A]'
+                      : 'bg-[#A83232] group-hover:bg-[#8E2828]'
+                  }`}
+                  style={{ height: `${heightPct}%` }}
+                />
                 <span className="text-[10px] font-medium text-[#6E665E] mt-1.5 whitespace-nowrap">
                   {h.shortLabel}
                 </span>
@@ -162,8 +159,8 @@ export const DailyTrendChart: React.FC<{
   const maxDay = Math.max(...dailyBreakdown.map((d) => d.dailyTotal), 1);
 
   return (
-    <div className="literary-card h-full p-6 flex flex-col justify-between">
-      <div className="flex-1 flex flex-col min-h-0">
+    <div className="literary-card p-6 flex flex-col justify-between">
+      <div>
         <div className="flex items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
           <div>
             <h3 className="text-base font-heading font-bold text-[#332F2B]">
@@ -177,11 +174,11 @@ export const DailyTrendChart: React.FC<{
         </div>
 
         {dailyBreakdown.length === 0 ? (
-          <div className="flex-1 min-h-40 flex items-center justify-center text-xs text-[#6E665E]">
+          <div className="h-40 flex items-center justify-center text-xs text-[#6E665E]">
             No daily records for this period.
           </div>
         ) : (
-          <div className="flex-1 min-h-44 flex items-stretch gap-1.5 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
+          <div className="h-44 flex items-end gap-1.5 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
             {dailyBreakdown.map((dRow) => {
               const heightPct =
                 dRow.dailyTotal > 0
@@ -191,7 +188,7 @@ export const DailyTrendChart: React.FC<{
               return (
                 <div
                   key={dRow.date}
-                  className="flex-1 min-w-[24px] flex flex-col justify-end items-center group"
+                  className="flex-1 min-w-[24px] h-full flex flex-col justify-end items-center group"
                   title={
                     dRow.dailyFacultyTotal > 0
                       ? `${dRow.formattedDate}: ${dRow.dailyTotal.toLocaleString()} students, ${dRow.dailyFacultyTotal.toLocaleString()} faculty (${dRow.missingSlots} missing)`
@@ -201,16 +198,14 @@ export const DailyTrendChart: React.FC<{
                   <span className="opacity-0 group-hover:opacity-100 transition text-[10px] font-stat font-bold text-[#332F2B] mb-0.5">
                     {dRow.dailyTotal.toLocaleString()}
                   </span>
-                  <div className="w-full flex-1 relative min-h-[100px]">
-                    <div
-                      className={`absolute bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[28px] rounded-t-md transition-all ${
-                        dRow.missingSlots > 0
-                          ? 'bg-[#E7B84B] hover:bg-[#D1A237]'
-                          : 'bg-[#71865A] hover:bg-[#5E704A]'
-                      }`}
-                      style={{ height: `${heightPct}%` }}
-                    />
-                  </div>
+                  <div
+                    className={`w-full max-w-[28px] rounded-t-md transition-all ${
+                      dRow.missingSlots > 0
+                        ? 'bg-[#E7B84B] hover:bg-[#D1A237]'
+                        : 'bg-[#71865A] hover:bg-[#5E704A]'
+                    }`}
+                    style={{ height: `${heightPct}%` }}
+                  />
                   <span className="text-[10px] font-stat text-[#6E665E] mt-1">{dayLabel}</span>
                 </div>
               );
@@ -237,9 +232,8 @@ export const MonthlySummaryChart: React.FC<{
   const maxVal = Math.max(...monthlyBreakdown.map((m) => m.monthlyTotal), 1);
 
   return (
-    <div className="literary-card h-full p-6 flex flex-col justify-between">
-      <div>
-        <div className="mb-5 pb-3 border-b border-[#E6D7C3]">
+    <div className="literary-card p-6">
+      <div className="mb-5 pb-3 border-b border-[#E6D7C3]">
         <h3 className="text-base font-heading font-bold text-[#332F2B]">Monthly Totals</h3>
         <p className="text-xs text-[#6E665E] mt-0.5">
           Consolidated monthly occupancy across all six areas
@@ -281,6 +275,170 @@ export const MonthlySummaryChart: React.FC<{
           })}
         </div>
       )}
+    </div>
+  );
+};
+
+export interface PieSlice {
+  id: string;
+  label: string;
+  value: number;
+  color: string;
+  highlight?: boolean;
+  sublabel?: string;
+}
+
+export const SvgDonutPieChart: React.FC<{
+  title: string;
+  subtitle: string;
+  slices: PieSlice[];
+  centerPrimary: string;
+  centerSecondary: string;
+  emptyLabel?: string;
+}> = ({ title, subtitle, slices, centerPrimary, centerSecondary, emptyLabel = 'No recorded data' }) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const total = useMemo(
+    () => slices.reduce((sum, s) => sum + Math.max(0, s.value), 0),
+    [slices]
+  );
+
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+
+  const computedArcs = useMemo(() => {
+    if (total <= 0) return [];
+    let runningOffset = 0;
+    return slices
+      .filter((s) => s.value > 0)
+      .map((s) => {
+        const fraction = s.value / total;
+        const length = fraction * circumference;
+        const offset = runningOffset;
+        runningOffset += length;
+        return {
+          ...s,
+          fraction,
+          percent: Math.round(fraction * 1000) / 10,
+          length,
+          offset,
+        };
+      });
+  }, [slices, total, circumference]);
+
+  const activeSlice = useMemo(
+    () => computedArcs.find((a) => a.id === hoveredId) || null,
+    [computedArcs, hoveredId]
+  );
+
+  return (
+    <div className="p-4 rounded-2xl bg-[#FAF5EE]/80 dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] flex flex-col justify-between gap-3">
+      <div>
+        <h4 className="text-xs font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-1.5">
+          <PieChartIcon className="w-3.5 h-3.5 text-[#A83232]" />
+          <span>{title}</span>
+        </h4>
+        <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-0.5">{subtitle}</p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
+        {/* SVG Donut / Pie */}
+        <div className="relative w-32 h-32 shrink-0 flex items-center justify-center">
+          <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90 overflow-visible">
+            <circle
+              cx="60"
+              cy="60"
+              r={radius}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="18"
+              className="text-[#E6D7C3]/55 dark:text-[#383028]"
+            />
+            {computedArcs.map((arc) => {
+              const isHovered = hoveredId === arc.id;
+              const isDimmed = hoveredId !== null && !isHovered;
+              return (
+                <circle
+                  key={arc.id}
+                  cx="60"
+                  cy="60"
+                  r={radius}
+                  fill="none"
+                  stroke={arc.color}
+                  strokeWidth={isHovered || arc.highlight ? 21 : 18}
+                  strokeDasharray={`${arc.length} ${circumference}`}
+                  strokeDashoffset={-arc.offset}
+                  className="transition-all duration-200 cursor-pointer"
+                  style={{ opacity: isDimmed ? 0.45 : 1 }}
+                  onMouseEnter={() => setHoveredId(arc.id)}
+                  onMouseLeave={() => setHoveredId(null)}
+                />
+              );
+            })}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
+            {total <= 0 ? (
+              <>
+                <span className="text-sm font-stat font-bold text-[#8C7F72] dark:text-[#A6998C]">0</span>
+                <span className="text-[9px] text-[#8C7F72] dark:text-[#A6998C] leading-tight">
+                  {emptyLabel}
+                </span>
+              </>
+            ) : activeSlice ? (
+              <>
+                <span className="text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-none">
+                  {activeSlice.percent}%
+                </span>
+                <span className="text-[10px] font-semibold text-[#6E665E] dark:text-[#A6998C] truncate max-w-[74px] mt-0.5">
+                  {activeSlice.value.toLocaleString()}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-none">
+                  {centerPrimary}
+                </span>
+                <span className="text-[9px] font-medium text-[#6E665E] dark:text-[#A6998C] mt-0.5 leading-tight max-w-[72px]">
+                  {centerSecondary}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex-1 w-full space-y-1.5 min-w-0">
+          {slices.map((s) => {
+            const pct = total > 0 ? Math.round((s.value / total) * 1000) / 10 : 0;
+            const isActive = hoveredId === s.id || s.highlight;
+            return (
+              <div
+                key={s.id}
+                onMouseEnter={() => setHoveredId(s.id)}
+                onMouseLeave={() => setHoveredId(null)}
+                className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-[11px] transition-colors cursor-default ${
+                  isActive
+                    ? 'bg-white dark:bg-[#1C1814] shadow-2xs border border-[#E6D7C3] dark:border-[#383028]'
+                    : 'hover:bg-white/60 dark:hover:bg-[#1C1814]/60'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="truncate font-medium text-[#332F2B] dark:text-[#F0E8DE]">
+                    {s.label}
+                  </span>
+                </span>
+                <span className="font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] shrink-0">
+                  {s.value.toLocaleString()}{' '}
+                  <span className="text-[#6E665E] dark:text-[#A6998C] font-normal">({pct}%)</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
