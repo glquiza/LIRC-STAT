@@ -82,6 +82,7 @@ import { LibrarianAdvancedSettings } from './LibrarianAdvancedSettings';
 import { SeatingStatisticsReportModal } from './SeatingStatisticsReportModal';
 import { SeatingStatisticsByUserModal } from './SeatingStatisticsByUserModal';
 import { AnnualSeatingReportModal } from './AnnualSeatingReportModal';
+import { AreaReportSummaryModal } from './AreaReportSummaryModal';
 import {
   fetchInstitutionalSettings,
   getInstitutionalSettingsFromCache,
@@ -344,6 +345,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   const [reportTableTab, setReportTableTab] = useState<
     'areas' | 'hourly' | 'daily' | 'monthly' | 'slots'
   >('areas');
+  const [selectedReportAreaId, setSelectedReportAreaId] = useState<number | null>(null);
 
   // Calendar of Activities state (Class Suspensions & Excluded Time Management)
   const [calendarActivities, setCalendarActivities] = useState<CalendarActivity[]>([]);
@@ -1922,9 +1924,16 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
               {/* Statistical Tables */}
               <div className="literary-card overflow-hidden">
                 <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-[#E6D7C3] flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-sm sm:text-base font-heading font-bold text-[#332F2B]">
-                    Report Ledger — {generatedReport.periodLabel}
-                  </h2>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-heading font-bold text-[#332F2B]">
+                      Report Ledger — {generatedReport.periodLabel}
+                    </h2>
+                    {reportTableTab === 'areas' && (
+                      <p className="text-[11px] text-[#6E665E] mt-0.5 no-print">
+                        Click anywhere on a library area row to view its graphs and pie charts.
+                      </p>
+                    )}
+                  </div>
                   <div className="flex items-center gap-1 bg-[#F5EBDD] p-1 rounded-xl border border-[#E6D7C3] no-print max-w-full overflow-x-auto">
                     {(
                       [
@@ -1969,13 +1978,31 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                       </thead>
                       <tbody className="divide-y divide-[#E6D7C3]/60 bg-white">
                         {generatedReport.areaSummaries.map((item) => (
-                          <tr key={item.area.id} className="hover:bg-[#FAF5EE]/70 transition-colors">
-                            <td className="py-2.5 px-4 font-semibold text-[#332F2B] sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">
-                              <span
-                                className="inline-block w-2.5 h-2.5 rounded-full mr-2"
-                                style={{ backgroundColor: item.area.color_hex }}
-                              />
-                              {item.area.name}
+                          <tr
+                            key={item.area.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setSelectedReportAreaId(item.area.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedReportAreaId(item.area.id);
+                              }
+                            }}
+                            title={`Click to view visual summary for ${item.area.name}`}
+                            className="group hover:bg-[#FAF5EE] active:bg-[#F5EBDD] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A83232]"
+                          >
+                            <td className="py-2.5 px-4 font-semibold text-[#332F2B] sticky left-0 bg-white group-hover:bg-[#FAF5EE] group-active:bg-[#F5EBDD] transition-colors z-10 shadow-[1px_0_0_0_#E6D7C3] whitespace-nowrap">
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: item.area.color_hex }}
+                                />
+                                <span className="group-hover:text-[#A83232] transition-colors">
+                                  {item.area.name}
+                                </span>
+                                <ArrowUpRight className="w-3 h-3 text-[#A83232] opacity-0 group-hover:opacity-100 transition-opacity no-print" />
+                              </span>
                             </td>
                             <td className="py-2.5 px-4 text-right font-stat">
                               {item.recordedSlotsCount}
@@ -2431,6 +2458,15 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
             // non-blocking audit log
           }
         }}
+      />
+
+      {/* Area Visual Summary Modal (triggered by clicking any row in By Area Report Ledger) */}
+      <AreaReportSummaryModal
+        isOpen={selectedReportAreaId !== null}
+        areaId={selectedReportAreaId}
+        report={generatedReport}
+        onSelectArea={(nextAreaId) => setSelectedReportAreaId(nextAreaId)}
+        onClose={() => setSelectedReportAreaId(null)}
       />
 
       {/* Calendar of Activities Management Modal */}
