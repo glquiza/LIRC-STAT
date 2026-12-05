@@ -15,8 +15,9 @@ export const AreaComparisonChart: React.FC<{
   const maxTotal = Math.max(...areaSummaries.map((s) => s.totalOccupancy), 1);
 
   return (
-    <div className="literary-card p-6">
-      <div className="flex items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
+    <div className="literary-card h-full p-6 flex flex-col justify-between">
+      <div>
+        <div className="flex items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
         <div>
           <h3 className="text-base font-heading font-bold text-[#332F2B]">
             Occupancy by Library Area
@@ -71,6 +72,7 @@ export const AreaComparisonChart: React.FC<{
           );
         })}
       </div>
+      </div>
     </div>
   );
 };
@@ -84,8 +86,8 @@ export const HourlyOccupancyChart: React.FC<{
   const windowLabel = getOperatingHoursWindow().windowLabel;
 
   return (
-    <div className="literary-card p-6 flex flex-col justify-between">
-      <div>
+    <div className="literary-card h-full p-6 flex flex-col justify-between">
+      <div className="flex-1 flex flex-col min-h-0">
         <div className="flex flex-wrap items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
           <div>
             <h3 className="text-base font-heading font-bold text-[#332F2B]">
@@ -100,7 +102,7 @@ export const HourlyOccupancyChart: React.FC<{
           )}
         </div>
 
-        <div className="h-48 flex items-end gap-2 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
+        <div className="flex-1 min-h-48 flex items-stretch gap-2 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
           {hourlyBreakdown.map((h) => {
             const heightPct =
               h.totalOccupancy > 0 ? Math.max(8, Math.round((h.totalOccupancy / maxVal) * 100)) : 2;
@@ -108,14 +110,14 @@ export const HourlyOccupancyChart: React.FC<{
             return (
               <div
                 key={h.hourKey}
-                className="flex-1 min-w-[38px] h-full flex flex-col justify-end items-center group"
+                className="flex-1 min-w-[38px] flex flex-col justify-end items-center group"
                 title={
                   h.totalFacultyCount > 0
                     ? `${h.label}: ${h.totalOccupancy.toLocaleString()} students, ${h.totalFacultyCount.toLocaleString()} faculty (${h.averagePerSlot} avg/slot)`
                     : `${h.label}: ${h.totalOccupancy.toLocaleString()} students (${h.averagePerSlot} avg/slot)`
                 }
               >
-                <span className="text-[10px] font-stat font-bold text-[#332F2B] mb-1">
+                <span className="text-[10px] font-stat font-bold text-[#332F2B] mb-1 text-center">
                   {h.totalOccupancy > 0 ? h.totalOccupancy.toLocaleString() : '0'}
                   {h.totalFacultyCount > 0 && (
                     <span className="block text-[9px] font-semibold text-[#7D5B06]">
@@ -123,14 +125,16 @@ export const HourlyOccupancyChart: React.FC<{
                     </span>
                   )}
                 </span>
-                <div
-                  className={`w-full max-w-[34px] rounded-t-md transition-all duration-300 ${
-                    isPeak
-                      ? 'bg-[#71865A]'
-                      : 'bg-[#A83232] group-hover:bg-[#8E2828]'
-                  }`}
-                  style={{ height: `${heightPct}%` }}
-                />
+                <div className="w-full flex-1 relative min-h-[120px]">
+                  <div
+                    className={`absolute bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[34px] rounded-t-md transition-all duration-300 ${
+                      isPeak
+                        ? 'bg-[#71865A]'
+                        : 'bg-[#A83232] group-hover:bg-[#8E2828]'
+                    }`}
+                    style={{ height: `${heightPct}%` }}
+                  />
+                </div>
                 <span className="text-[10px] font-medium text-[#6E665E] mt-1.5 whitespace-nowrap">
                   {h.shortLabel}
                 </span>
@@ -158,8 +162,8 @@ export const DailyTrendChart: React.FC<{
   const maxDay = Math.max(...dailyBreakdown.map((d) => d.dailyTotal), 1);
 
   return (
-    <div className="literary-card p-6 flex flex-col justify-between">
-      <div>
+    <div className="literary-card h-full p-6 flex flex-col justify-between">
+      <div className="flex-1 flex flex-col min-h-0">
         <div className="flex items-start justify-between gap-2 mb-5 pb-3 border-b border-[#E6D7C3]">
           <div>
             <h3 className="text-base font-heading font-bold text-[#332F2B]">
@@ -173,11 +177,11 @@ export const DailyTrendChart: React.FC<{
         </div>
 
         {dailyBreakdown.length === 0 ? (
-          <div className="h-40 flex items-center justify-center text-xs text-[#6E665E]">
+          <div className="flex-1 min-h-40 flex items-center justify-center text-xs text-[#6E665E]">
             No daily records for this period.
           </div>
         ) : (
-          <div className="h-44 flex items-end gap-1.5 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
+          <div className="flex-1 min-h-44 flex items-stretch gap-1.5 pt-5 pb-2 border-b border-[#E6D7C3] overflow-x-auto">
             {dailyBreakdown.map((dRow) => {
               const heightPct =
                 dRow.dailyTotal > 0
@@ -187,7 +191,7 @@ export const DailyTrendChart: React.FC<{
               return (
                 <div
                   key={dRow.date}
-                  className="flex-1 min-w-[24px] h-full flex flex-col justify-end items-center group"
+                  className="flex-1 min-w-[24px] flex flex-col justify-end items-center group"
                   title={
                     dRow.dailyFacultyTotal > 0
                       ? `${dRow.formattedDate}: ${dRow.dailyTotal.toLocaleString()} students, ${dRow.dailyFacultyTotal.toLocaleString()} faculty (${dRow.missingSlots} missing)`
@@ -197,14 +201,16 @@ export const DailyTrendChart: React.FC<{
                   <span className="opacity-0 group-hover:opacity-100 transition text-[10px] font-stat font-bold text-[#332F2B] mb-0.5">
                     {dRow.dailyTotal.toLocaleString()}
                   </span>
-                  <div
-                    className={`w-full max-w-[28px] rounded-t-md transition-all ${
-                      dRow.missingSlots > 0
-                        ? 'bg-[#E7B84B] hover:bg-[#D1A237]'
-                        : 'bg-[#71865A] hover:bg-[#5E704A]'
-                    }`}
-                    style={{ height: `${heightPct}%` }}
-                  />
+                  <div className="w-full flex-1 relative min-h-[100px]">
+                    <div
+                      className={`absolute bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[28px] rounded-t-md transition-all ${
+                        dRow.missingSlots > 0
+                          ? 'bg-[#E7B84B] hover:bg-[#D1A237]'
+                          : 'bg-[#71865A] hover:bg-[#5E704A]'
+                      }`}
+                      style={{ height: `${heightPct}%` }}
+                    />
+                  </div>
                   <span className="text-[10px] font-stat text-[#6E665E] mt-1">{dayLabel}</span>
                 </div>
               );
@@ -231,8 +237,9 @@ export const MonthlySummaryChart: React.FC<{
   const maxVal = Math.max(...monthlyBreakdown.map((m) => m.monthlyTotal), 1);
 
   return (
-    <div className="literary-card p-6">
-      <div className="mb-5 pb-3 border-b border-[#E6D7C3]">
+    <div className="literary-card h-full p-6 flex flex-col justify-between">
+      <div>
+        <div className="mb-5 pb-3 border-b border-[#E6D7C3]">
         <h3 className="text-base font-heading font-bold text-[#332F2B]">Monthly Totals</h3>
         <p className="text-xs text-[#6E665E] mt-0.5">
           Consolidated monthly occupancy across all six areas
@@ -274,6 +281,7 @@ export const MonthlySummaryChart: React.FC<{
           })}
         </div>
       )}
+      </div>
     </div>
   );
 };
