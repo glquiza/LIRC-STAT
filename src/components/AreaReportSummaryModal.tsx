@@ -6,32 +6,212 @@ import {
   BarChart3,
   Building2,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   PieChart as PieChartIcon,
   TrendingUp,
   Users,
   X,
 } from 'lucide-react';
-import { ComputedStatisticalReport } from '../types/lirc';
-import { getLiteraryAreaColor } from '../utils/statistics';
+import { ComputedStatisticalReport, OccupancyRecord } from '../types/lirc';
+import { getLiteraryAreaColor, getRecordFacultyCount } from '../utils/statistics';
+import {
+  CalendarActivity,
+  getClosedDaysOfWeekFromCache,
+  getTemporaryHourClosuresFromCache,
+  isSlotExcludedByCalendar,
+  TemporaryHourClosure,
+} from '../utils/calendarActivities';
 import { gsapPopIn } from '../utils/animations';
-import { PieSlice, SvgDonutPieChart } from './Charts';
 
 interface AreaReportSummaryModalProps {
   isOpen: boolean;
   areaId: number | null;
   report: ComputedStatisticalReport | null;
+  calendarActivities?: CalendarActivity[];
+  closedDaysOfWeek?: number[];
+  temporaryHourClosures?: TemporaryHourClosure[];
   onClose: () => void;
 }
+
+interface PieSlice {
+  id: string;
+  label: string;
+  value: number;
+  color: string;
+  highlight?: boolean;
+  sublabel?: string;
+}
+
+const SvgDonutPieChart: React.FC<{
+  title: string;
+  subtitle: string;
+  slices: PieSlice[];
+  centerPrimary: string;
+  centerSecondary: string;
+  emptyLabel?: string;
+}> = ({ title, subtitle, slices, centerPrimary, centerSecondary, emptyLabel = 'No recorded data' }) => {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const total = useMemo(
+    () => slices.reduce((sum, s) => sum + Math.max(0, s.value), 0),
+    [slices]
+  );
+
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+
+  const computedArcs = useMemo(() => {
+    if (total <= 0) return [];
+    let runningOffset = 0;
+    return slices
+      .filter((s) => s.value > 0)
+      .map((s) => {
+        const fraction = s.value / total;
+        const length = fraction * circumference;
+        const offset = runningOffset;
+        runningOffset += length;
+        return {
+          ...s,
+          fraction,
+          percent: Math.round(fraction * 1000) / 10,
+          length,
+          offset,
+        };
+      });
+  }, [slices, total, circumference]);
+
+  const activeSlice = useMemo(
+    () => computedArcs.find((a) => a.id === hoveredId) || null,
+    [computedArcs, hoveredId]
+  );
+
+  return (
+    <div className="p-4 rounded-2xl bg-[#FAF5EE]/80 dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] flex flex-col justify-between gap-3">
+      <div>
+        <h4 className="text-xs font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-1.5">
+          <PieChartIcon className="w-3.5 h-3.5 text-[#A83232]" />
+          <span>{title}</span>
+        </h4>
+        <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-0.5">{subtitle}</p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
+        {/* SVG Donut / Pie */}
+        <div className="relative w-32 h-32 shrink-0 flex items-center justify-center">
+          <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90 overflow-visible">
+            <circle
+              cx="60"
+              cy="60"
+              r={radius}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="18"
+              className="text-[#E6D7C3]/55 dark:text-[#383028]"
+            />
+            {computedArcs.map((arc) => {
+              const isHovered = hoveredId === arc.id;
+              const isDimmed = hoveredId !== null && !isHovered;
+              return (
+                <circle
+                  key={arc.id}
+                  cx="60"
+                  cy="60"
+                  r={radius}
+                  fill="none"
+                  stroke={arc.color}
+                  strokeWidth={isHovered || arc.highlight ? 21 : 18}
+                  strokeDasharray={`${arc.length} ${circumference}`}
+                  strokeDashoffset={-arc.offset}
+                  className="transition-all duration-200 cursor-pointer"
+                  style={{ opacity: isDimmed ? 0.45 : 1 }}
+                  onMouseEnter={() => setHoveredId(arc.id)}
+                  onMouseLeave={() => setHoveredId(null)}
+                />
+              );
+            })}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
+            {total <= 0 ? (
+              <>
+                <span className="text-sm font-stat font-bold text-[#8C7F72] dark:text-[#A6998C]">0</span>
+                <span className="text-[9px] text-[#8C7F72] dark:text-[#A6998C] leading-tight">
+                  {emptyLabel}
+                </span>
+              </>
+            ) : activeSlice ? (
+              <>
+                <span className="text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-none">
+                  {activeSlice.percent}%
+                </span>
+                <span className="text-[10px] font-semibold text-[#6E665E] dark:text-[#A6998C] truncate max-w-[74px] mt-0.5">
+                  {activeSlice.value.toLocaleString()}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-sm font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-none">
+                  {centerPrimary}
+                </span>
+                <span className="text-[9px] font-medium text-[#6E665E] dark:text-[#A6998C] mt-0.5 leading-tight max-w-[72px]">
+                  {centerSecondary}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex-1 w-full space-y-1.5 min-w-0">
+          {slices.map((s) => {
+            const pct = total > 0 ? Math.round((s.value / total) * 1000) / 10 : 0;
+            const isActive = hoveredId === s.id || s.highlight;
+            return (
+              <div
+                key={s.id}
+                onMouseEnter={() => setHoveredId(s.id)}
+                onMouseLeave={() => setHoveredId(null)}
+                className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-[11px] transition-colors cursor-default ${
+                  isActive
+                    ? 'bg-white dark:bg-[#1C1814] shadow-2xs border border-[#E6D7C3] dark:border-[#383028]'
+                    : 'hover:bg-white/60 dark:hover:bg-[#1C1814]/60'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span className="truncate font-medium text-[#332F2B] dark:text-[#F0E8DE]">
+                    {s.label}
+                  </span>
+                </span>
+                <span className="font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] shrink-0">
+                  {s.value.toLocaleString()}{' '}
+                  <span className="text-[#6E665E] dark:text-[#A6998C] font-normal">({pct}%)</span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const AreaReportSummaryModal: React.FC<AreaReportSummaryModalProps> = ({
   isOpen,
   areaId,
   report,
+  calendarActivities = [],
+  closedDaysOfWeek = getClosedDaysOfWeekFromCache(),
+  temporaryHourClosures = getTemporaryHourClosuresFromCache(),
   onClose,
 }) => {
   const modalRef = useRef<HTMLDivElement | null>(null);
   const [hoveredSlotIdx, setHoveredSlotIdx] = useState<number | null>(null);
+  const [selectedDailyDate, setSelectedDailyDate] = useState<string>('');
 
   useEffect(() => {
     if (isOpen && modalRef.current) {
@@ -128,10 +308,116 @@ export const AreaReportSummaryModal: React.FC<AreaReportSummaryModalProps> = ({
         students,
         faculty,
         combined: students + faculty,
+        allAreasCombined: d.dailyTotal + d.dailyFacultyTotal,
         missingSlots: d.missingSlots,
       };
     });
   }, [report, areaId]);
+
+  const peakAreaDailyRow = useMemo(() => {
+    let best: (typeof areaDailyRows)[number] | null = null;
+    for (const row of areaDailyRows) {
+      if (row.combined > 0 && (!best || row.combined > best.combined)) {
+        best = row;
+      }
+    }
+    return best;
+  }, [areaDailyRows]);
+
+  useEffect(() => {
+    if (areaDailyRows.length === 0) {
+      setSelectedDailyDate('');
+      return;
+    }
+    const defaultDate =
+      peakAreaDailyRow?.date || areaDailyRows[areaDailyRows.length - 1]?.date || '';
+    setSelectedDailyDate(defaultDate);
+  }, [areaDailyRows, peakAreaDailyRow, areaId, isOpen]);
+
+  const selectedDailyIndex = useMemo(() => {
+    if (areaDailyRows.length === 0) return -1;
+    const idx = areaDailyRows.findIndex((d) => d.date === selectedDailyDate);
+    return idx >= 0 ? idx : areaDailyRows.length - 1;
+  }, [areaDailyRows, selectedDailyDate]);
+
+  const selectedDailyRow =
+    selectedDailyIndex >= 0 ? areaDailyRows[selectedDailyIndex] : null;
+
+  const selectedDayRecordMap = useMemo(() => {
+    const map = new Map<string, OccupancyRecord>();
+    if (!report || areaId === null || !selectedDailyRow) return map;
+    for (const r of report.rawRecords) {
+      if (r.record_date === selectedDailyRow.date && r.area_id === areaId) {
+        map.set(r.time_slot, r);
+      }
+    }
+    return map;
+  }, [report, areaId, selectedDailyRow]);
+
+  const selectedDayIntervalBars = useMemo(() => {
+    if (!report || !selectedDailyRow) return [];
+    return report.slotBreakdown.map((s) => {
+      const exclusionCheck = isSlotExcludedByCalendar(
+        selectedDailyRow.date,
+        s.slot,
+        calendarActivities,
+        closedDaysOfWeek,
+        temporaryHourClosures
+      );
+      const rec = !exclusionCheck.isExcluded ? selectedDayRecordMap.get(s.slot) : undefined;
+      const students = rec ? Number(rec.occupancy_count) || 0 : 0;
+      const faculty = rec ? getRecordFacultyCount(rec) : 0;
+      return {
+        slot: s.slot,
+        label: s.label,
+        period: s.period,
+        students,
+        faculty,
+        combined: students + faculty,
+        recorded: Boolean(rec),
+        isExcluded: exclusionCheck.isExcluded,
+        exclusionReason: exclusionCheck.activity?.title || s.exclusionReason,
+      };
+    });
+  }, [
+    report,
+    selectedDailyRow,
+    selectedDayRecordMap,
+    calendarActivities,
+    closedDaysOfWeek,
+    temporaryHourClosures,
+  ]);
+
+  const selectedDayPeakInterval = useMemo(() => {
+    let best: (typeof selectedDayIntervalBars)[number] | null = null;
+    for (const row of selectedDayIntervalBars) {
+      if (row.combined > 0 && (!best || row.combined > best.combined)) {
+        best = row;
+      }
+    }
+    return best;
+  }, [selectedDayIntervalBars]);
+
+  const selectedDayPeriodSlices: PieSlice[] = useMemo(() => {
+    const groups = {
+      Morning: 0,
+      Midday: 0,
+      Afternoon: 0,
+      LateEvening: 0,
+    };
+    for (const slot of selectedDayIntervalBars) {
+      if (slot.period === 'Morning') groups.Morning += slot.combined;
+      else if (slot.period === 'Midday') groups.Midday += slot.combined;
+      else if (slot.period === 'Afternoon') groups.Afternoon += slot.combined;
+      else groups.LateEvening += slot.combined;
+    }
+    return [
+      { id: 'day-morning', label: 'Morning', value: groups.Morning, color: '#71865A' },
+      { id: 'day-midday', label: 'Midday', value: groups.Midday, color: '#E7B84B' },
+      { id: 'day-afternoon', label: 'Afternoon', value: groups.Afternoon, color: '#A83232' },
+      { id: 'day-late', label: 'Late Afternoon / Eve', value: groups.LateEvening, color: '#4A6FA5' },
+    ];
+  }, [selectedDayIntervalBars]);
 
   const periodSlices: PieSlice[] = useMemo(() => {
     const groups = {
@@ -621,68 +907,366 @@ export const AreaReportSummaryModal: React.FC<AreaReportSummaryModalProps> = ({
             </div>
           </div>
 
-          {/* Daily Trend Bar Graph (Shown whenever period spans multiple days) */}
-          {areaDailyRows.length > 1 && (
-            <div className="p-5 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028]">
-              <div className="flex flex-wrap items-start justify-between gap-2 mb-4 pb-3 border-b border-[#E6D7C3] dark:border-[#383028]">
+          {/* Daily Visual Summary of this Specific Area */}
+          {areaDailyRows.length > 0 && selectedDailyRow && (
+            <div className="p-5 rounded-2xl bg-[#FAF5EE]/70 dark:bg-[#241F1A] border border-[#E6D7C3] dark:border-[#383028] space-y-5">
+              {/* Section Header + Date Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E6D7C3] dark:border-[#383028]">
                 <div>
                   <h4 className="text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-[#71865A]" />
-                    <span>Daily Occupancy Trend — {areaSummary.area.name}</span>
+                    <span>Daily Visual Summary — {areaSummary.area.name}</span>
                   </h4>
                   <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-0.5">
-                    Day-by-day totals across {areaDailyRows.length} operating day(s)
+                    {areaDailyRows.length > 1
+                      ? `Click any day bar or choose a date across ${areaDailyRows.length} operating day(s) to inspect that day`
+                      : `Detailed daily visual breakdown for ${selectedDailyRow.formattedDate} (${selectedDailyRow.dayOfWeek})`}
                   </p>
                 </div>
-                <span className="text-xs font-stat font-bold text-[#A83232] bg-[#FDF3F3] dark:bg-[#331717] border border-[#A83232]/25 px-3 py-1 rounded-full">
-                  Combined: {combinedTotal.toLocaleString()}
-                </span>
+
+                {areaDailyRows.length > 1 ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedDailyIndex > 0) {
+                          setSelectedDailyDate(areaDailyRows[selectedDailyIndex - 1].date);
+                        }
+                      }}
+                      disabled={selectedDailyIndex <= 0}
+                      title="Previous operating day"
+                      className="p-1.5 rounded-lg border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#181411] text-[#332F2B] dark:text-[#F0E8DE] hover:border-[#A83232]/50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <select
+                      value={selectedDailyRow.date}
+                      onChange={(e) => setSelectedDailyDate(e.target.value)}
+                      className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#181411] text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232] cursor-pointer"
+                    >
+                      {areaDailyRows.map((d) => (
+                        <option key={d.date} value={d.date}>
+                          {d.formattedDate} ({d.dayOfWeek.slice(0, 3)}) — {d.combined.toLocaleString()}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (selectedDailyIndex < areaDailyRows.length - 1) {
+                          setSelectedDailyDate(areaDailyRows[selectedDailyIndex + 1].date);
+                        }
+                      }}
+                      disabled={selectedDailyIndex >= areaDailyRows.length - 1}
+                      title="Next operating day"
+                      className="p-1.5 rounded-lg border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#181411] text-[#332F2B] dark:text-[#F0E8DE] hover:border-[#A83232]/50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs font-stat font-bold text-[#A83232] bg-[#FDF3F3] dark:bg-[#331717] border border-[#A83232]/25 px-3 py-1 rounded-full">
+                    {selectedDailyRow.formattedDate} ({selectedDailyRow.dayOfWeek.slice(0, 3)})
+                  </span>
+                )}
               </div>
 
-              <div className="h-40 flex items-end gap-1.5 pt-4 pb-2 border-b border-[#E6D7C3] dark:border-[#383028] overflow-x-auto">
-                {areaDailyRows.map((d) => {
-                  const heightPct =
-                    d.combined > 0
-                      ? Math.max(8, Math.round((d.combined / maxDailyCombined) * 100))
-                      : 2;
-                  const studentSharePct =
-                    d.combined > 0 ? Math.round((d.students / d.combined) * 100) : 100;
-                  return (
-                    <div
-                      key={d.date}
-                      className="flex-1 min-w-[26px] h-full flex flex-col justify-end items-center group"
-                      title={`${d.formattedDate} (${d.dayOfWeek}): ${d.students.toLocaleString()} students, ${d.faculty.toLocaleString()} faculty`}
-                    >
-                      <span className="opacity-0 group-hover:opacity-100 transition text-[10px] font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] mb-0.5">
-                        {d.combined.toLocaleString()}
-                      </span>
-                      <div
-                        className="w-full max-w-[28px] rounded-t-md overflow-hidden flex flex-col justify-end transition-all"
-                        style={{ height: `${heightPct}%` }}
+              {/* Multi-Day Bar Graph Selector */}
+              {areaDailyRows.length > 1 && (
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px] text-[#6E665E] dark:text-[#A6998C]">
+                    <span>
+                      Daily Trajectory ({areaDailyRows.length} days · Avg{' '}
+                      <strong className="font-stat text-[#332F2B] dark:text-[#F0E8DE]">
+                        {areaSummary.dailyAverage.toLocaleString()}
+                      </strong>
+                      /day)
+                    </span>
+                    {peakAreaDailyRow && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDailyDate(peakAreaDailyRow.date)}
+                        className="font-semibold text-[#455436] dark:text-[#A7C48B] hover:underline cursor-pointer"
                       >
-                        {d.combined === 0 ? (
-                          <div className="w-full h-full bg-[#E6D7C3] dark:bg-[#383028]" />
-                        ) : (
-                          <>
-                            {d.faculty > 0 && (
-                              <div
-                                className="w-full bg-[#E7B84B]"
-                                style={{ height: `${100 - studentSharePct}%` }}
-                              />
+                        Peak Day: {peakAreaDailyRow.formattedDate} ({peakAreaDailyRow.combined.toLocaleString()})
+                      </button>
+                    )}
+                  </div>
+                  <div className="h-36 flex items-end gap-1.5 pt-4 pb-2 border-b border-[#E6D7C3] dark:border-[#383028] overflow-x-auto">
+                    {areaDailyRows.map((d) => {
+                      const heightPct =
+                        d.combined > 0
+                          ? Math.max(8, Math.round((d.combined / maxDailyCombined) * 100))
+                          : 3;
+                      const studentSharePct =
+                        d.combined > 0 ? Math.round((d.students / d.combined) * 100) : 100;
+                      const isDaySelected = d.date === selectedDailyRow.date;
+                      const isDayPeak = peakAreaDailyRow?.date === d.date && d.combined > 0;
+                      return (
+                        <button
+                          key={d.date}
+                          type="button"
+                          onClick={() => setSelectedDailyDate(d.date)}
+                          className={`flex-1 min-w-[28px] h-full flex flex-col justify-end items-center group cursor-pointer rounded-lg px-0.5 transition ${
+                            isDaySelected ? 'bg-[#A83232]/10 dark:bg-[#A83232]/20' : 'hover:bg-white/60 dark:hover:bg-[#1C1814]/60'
+                          }`}
+                          title={`Click to inspect ${d.formattedDate} (${d.dayOfWeek}): ${d.students.toLocaleString()} students, ${d.faculty.toLocaleString()} faculty`}
+                        >
+                          <span
+                            className={`transition text-[10px] font-stat font-bold mb-0.5 ${
+                              isDaySelected
+                                ? 'opacity-100 text-[#A83232] dark:text-[#F5A3A3]'
+                                : 'opacity-0 group-hover:opacity-100 text-[#332F2B] dark:text-[#F0E8DE]'
+                            }`}
+                          >
+                            {d.combined.toLocaleString()}
+                          </span>
+                          <div
+                            className={`w-full max-w-[28px] rounded-t-md overflow-hidden flex flex-col justify-end transition-all ${
+                              isDaySelected ? 'ring-2 ring-[#A83232] ring-offset-1' : ''
+                            }`}
+                            style={{ height: `${heightPct}%` }}
+                          >
+                            {d.combined === 0 ? (
+                              <div className="w-full h-full bg-[#E6D7C3] dark:bg-[#383028]" />
+                            ) : (
+                              <>
+                                {d.faculty > 0 && (
+                                  <div
+                                    className="w-full bg-[#E7B84B]"
+                                    style={{ height: `${100 - studentSharePct}%` }}
+                                  />
+                                )}
+                                <div
+                                  className="w-full"
+                                  style={{
+                                    height: `${studentSharePct}%`,
+                                    backgroundColor: isDayPeak ? '#71865A' : areaColor,
+                                  }}
+                                />
+                              </>
                             )}
-                            <div
-                              className="w-full"
-                              style={{ height: `${studentSharePct}%`, backgroundColor: areaColor }}
-                            />
-                          </>
-                        )}
-                      </div>
-                      <span className="text-[10px] font-stat text-[#6E665E] dark:text-[#A6998C] mt-1">
-                        {d.date.slice(5)}
+                          </div>
+                          <span
+                            className={`text-[10px] font-stat mt-1 ${
+                              isDaySelected
+                                ? 'font-bold text-[#A83232] dark:text-[#F5A3A3]'
+                                : 'text-[#6E665E] dark:text-[#A6998C]'
+                            }`}
+                          >
+                            {d.date.slice(5)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Selected Day Visual Breakdown */}
+              <div className="space-y-4">
+                {/* Day Mini KPI Row */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#1C1814] border border-[#E6D7C3] dark:border-[#383028]">
+                    <div className="text-[10px] font-medium text-[#6E665E] dark:text-[#A6998C]">
+                      {selectedDailyRow.formattedDate} ({selectedDailyRow.dayOfWeek.slice(0, 3)})
+                    </div>
+                    <div className="text-lg font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] mt-0.5">
+                      {selectedDailyRow.combined.toLocaleString()}
+                    </div>
+                    <div className="text-[10px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+                      {selectedDailyRow.students.toLocaleString()} stud ·{' '}
+                      {selectedDailyRow.faculty.toLocaleString()} fac
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#1C1814] border border-[#E6D7C3] dark:border-[#383028]">
+                    <div className="text-[10px] font-medium text-[#6E665E] dark:text-[#A6998C]">
+                      Share of Day (LIRC)
+                    </div>
+                    <div className="text-lg font-stat font-bold text-[#A83232] mt-0.5">
+                      {selectedDailyRow.allAreasCombined > 0
+                        ? Math.round((selectedDailyRow.combined / selectedDailyRow.allAreasCombined) * 1000) / 10
+                        : 0}
+                      %
+                    </div>
+                    <div className="text-[10px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+                      of {selectedDailyRow.allAreasCombined.toLocaleString()} total day visits
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#1C1814] border border-[#E6D7C3] dark:border-[#383028]">
+                    <div className="text-[10px] font-medium text-[#6E665E] dark:text-[#A6998C]">
+                      Day Peak Interval
+                    </div>
+                    <div className="text-lg font-stat font-bold text-[#9A6304] dark:text-[#F5D075] mt-0.5">
+                      {selectedDayPeakInterval ? selectedDayPeakInterval.combined.toLocaleString() : '0'}
+                    </div>
+                    <div className="text-[10px] font-stat text-[#6E665E] dark:text-[#A6998C] truncate">
+                      {selectedDayPeakInterval ? selectedDayPeakInterval.label : 'No entries yet'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-white dark:bg-[#1C1814] border border-[#E6D7C3] dark:border-[#383028]">
+                    <div className="text-[10px] font-medium text-[#6E665E] dark:text-[#A6998C]">
+                      Recorded Intervals
+                    </div>
+                    <div className="text-lg font-stat font-bold text-[#71865A] mt-0.5">
+                      {selectedDayIntervalBars.filter((b) => b.recorded).length}
+                      <span className="text-xs font-normal text-[#6E665E] dark:text-[#A6998C]">
+                        /{selectedDayIntervalBars.filter((b) => !b.isExcluded).length}
                       </span>
                     </div>
-                  );
-                })}
+                    <div className="text-[10px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+                      {selectedDayIntervalBars.some((b) => b.isExcluded)
+                        ? `${selectedDayIntervalBars.filter((b) => b.isExcluded).length} excluded slot(s)`
+                        : 'Active schedule slots'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Day Pie Charts + Day Interval Bar Graph */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                  <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+                    <SvgDonutPieChart
+                      title="Day Visitor Mix"
+                      subtitle={`${selectedDailyRow.formattedDate} · Students vs. Faculty`}
+                      slices={[
+                        {
+                          id: 'day-students',
+                          label: 'Students',
+                          value: selectedDailyRow.students,
+                          color: '#A83232',
+                        },
+                        {
+                          id: 'day-faculty',
+                          label: 'Faculty',
+                          value: selectedDailyRow.faculty,
+                          color: '#E7B84B',
+                        },
+                      ]}
+                      centerPrimary={selectedDailyRow.combined.toLocaleString()}
+                      centerSecondary="Day Total"
+                    />
+
+                    <SvgDonutPieChart
+                      title="Day Shift Distribution"
+                      subtitle={`${selectedDailyRow.formattedDate} · By Time Period`}
+                      slices={selectedDayPeriodSlices}
+                      centerPrimary={selectedDailyRow.combined.toLocaleString()}
+                      centerSecondary="By Period"
+                    />
+                  </div>
+
+                  {/* Day 30-Min Interval Bar Graph */}
+                  <div className="lg:col-span-7 p-4 rounded-2xl bg-white dark:bg-[#1C1814] border border-[#E6D7C3] dark:border-[#383028] flex flex-col justify-between">
+                    <div>
+                      <div className="flex flex-wrap items-start justify-between gap-2 mb-3 pb-2.5 border-b border-[#E6D7C3] dark:border-[#383028]">
+                        <div>
+                          <h5 className="text-xs font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-1.5">
+                            <BarChart3 className="w-3.5 h-3.5 text-[#A83232]" />
+                            <span>
+                              Daily 30-Minute Breakdown — {selectedDailyRow.formattedDate}
+                            </span>
+                          </h5>
+                          <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-0.5">
+                            Every recorded interval in {areaSummary.area.name} on this date
+                          </p>
+                        </div>
+                        {selectedDayPeakInterval && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F1F5EE] dark:bg-[#1E2A19] text-[#455436] dark:text-[#A7C48B] border border-[#71865A]/40">
+                            Peak: {selectedDayPeakInterval.slot} ({selectedDayPeakInterval.combined})
+                          </span>
+                        )}
+                      </div>
+
+                      {(() => {
+                        const maxDaySlot = Math.max(
+                          ...selectedDayIntervalBars.map((b) => b.combined),
+                          1
+                        );
+                        return (
+                          <div className="h-44 flex items-end gap-1 pt-4 pb-2 border-b border-[#E6D7C3] dark:border-[#383028] overflow-x-auto">
+                            {selectedDayIntervalBars.map((b) => {
+                              const heightPct =
+                                b.combined > 0
+                                  ? Math.max(8, Math.round((b.combined / maxDaySlot) * 100))
+                                  : 3;
+                              const studentPct =
+                                b.combined > 0 ? Math.round((b.students / b.combined) * 100) : 100;
+                              const isPeakSlot =
+                                selectedDayPeakInterval?.slot === b.slot && b.combined > 0;
+                              return (
+                                <div
+                                  key={b.slot}
+                                  className="flex-1 min-w-[20px] h-full flex flex-col justify-end items-center group"
+                                  title={
+                                    b.isExcluded
+                                      ? `${b.label}: Excluded (${b.exclusionReason || 'Closed'})`
+                                      : `${b.label}: ${b.students.toLocaleString()} students, ${b.faculty.toLocaleString()} faculty`
+                                  }
+                                >
+                                  <span className="opacity-0 group-hover:opacity-100 transition text-[9px] font-stat font-bold text-[#332F2B] dark:text-[#F0E8DE] mb-0.5">
+                                    {b.isExcluded ? '—' : b.combined}
+                                  </span>
+                                  <div
+                                    className="w-full max-w-[18px] rounded-t-sm overflow-hidden flex flex-col justify-end transition-all"
+                                    style={{ height: `${heightPct}%` }}
+                                  >
+                                    {b.isExcluded ? (
+                                      <div className="w-full h-full bg-[#E7B84B]/45" />
+                                    ) : b.combined === 0 ? (
+                                      <div className="w-full h-full bg-[#E6D7C3] dark:bg-[#383028]" />
+                                    ) : (
+                                      <>
+                                        {b.faculty > 0 && (
+                                          <div
+                                            className="w-full bg-[#E7B84B]"
+                                            style={{ height: `${100 - studentPct}%` }}
+                                          />
+                                        )}
+                                        <div
+                                          className="w-full"
+                                          style={{
+                                            height: `${studentPct}%`,
+                                            backgroundColor: isPeakSlot ? '#71865A' : areaColor,
+                                          }}
+                                        />
+                                      </>
+                                    )}
+                                  </div>
+                                  <span className="text-[8px] font-stat text-[#6E665E] dark:text-[#A6998C] mt-1 -rotate-45 origin-top-left translate-y-1 whitespace-nowrap">
+                                    {b.slot}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#6E665E] dark:text-[#A6998C] pt-4">
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-xs" style={{ backgroundColor: areaColor }} />
+                          Students
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-xs bg-[#E7B84B]" />
+                          Faculty
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-xs bg-[#71865A]" />
+                          Peak Slot
+                        </span>
+                      </div>
+                      {selectedDayIntervalBars.every((b) => b.combined === 0) && (
+                        <span className="italic">No occupancy logged on this date</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}

@@ -83,7 +83,6 @@ import { SeatingStatisticsReportModal } from './SeatingStatisticsReportModal';
 import { SeatingStatisticsByUserModal } from './SeatingStatisticsByUserModal';
 import { AnnualSeatingReportModal } from './AnnualSeatingReportModal';
 import { AreaReportSummaryModal } from './AreaReportSummaryModal';
-import { DailyReportSummaryModal } from './DailyReportSummaryModal';
 import {
   fetchInstitutionalSettings,
   getInstitutionalSettingsFromCache,
@@ -347,7 +346,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     'areas' | 'hourly' | 'daily' | 'monthly' | 'slots'
   >('areas');
   const [selectedReportAreaId, setSelectedReportAreaId] = useState<number | null>(null);
-  const [selectedReportDailyDate, setSelectedReportDailyDate] = useState<string | null>(null);
 
   // Calendar of Activities state (Class Suspensions & Excluded Time Management)
   const [calendarActivities, setCalendarActivities] = useState<CalendarActivity[]>([]);
@@ -1930,11 +1928,9 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                     <h2 className="text-sm sm:text-base font-heading font-bold text-[#332F2B]">
                       Report Ledger — {generatedReport.periodLabel}
                     </h2>
-                    {(reportTableTab === 'areas' || reportTableTab === 'daily') && (
+                    {reportTableTab === 'areas' && (
                       <p className="text-[11px] text-[#6E665E] mt-0.5 no-print">
-                        {reportTableTab === 'areas'
-                          ? 'Click anywhere on a library area row to view its graphs and pie charts.'
-                          : 'Click anywhere on a date row to view its daily graphs and pie charts.'}
+                        Click anywhere on a library area row to view its graphs and pie charts.
                       </p>
                     )}
                   </div>
@@ -2131,27 +2127,9 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                       </thead>
                       <tbody className="divide-y divide-[#E6D7C3]/60 bg-white">
                         {generatedReport.dailyBreakdown.map((d) => (
-                          <tr
-                            key={d.date}
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => setSelectedReportDailyDate(d.date)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSelectedReportDailyDate(d.date);
-                              }
-                            }}
-                            title={`Click to view visual summary for ${d.formattedDate} (${d.dayOfWeek})`}
-                            className="group hover:bg-[#FAF5EE] active:bg-[#F5EBDD] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A83232]"
-                          >
-                            <td className="py-2.5 px-4 font-semibold text-[#332F2B] whitespace-nowrap sticky left-0 bg-white group-hover:bg-[#FAF5EE] group-active:bg-[#F5EBDD] transition-colors z-10 shadow-[1px_0_0_0_#E6D7C3]">
-                              <span className="inline-flex items-center gap-1.5">
-                                <span className="group-hover:text-[#A83232] transition-colors">
-                                  {d.formattedDate} ({d.dayOfWeek})
-                                </span>
-                                <ArrowUpRight className="w-3 h-3 text-[#A83232] opacity-0 group-hover:opacity-100 transition-opacity no-print" />
-                              </span>
+                          <tr key={d.date} className="hover:bg-[#FAF5EE]/70 transition-colors">
+                            <td className="py-2.5 px-4 font-semibold text-[#332F2B] whitespace-nowrap sticky left-0 bg-white z-10 shadow-[1px_0_0_0_#E6D7C3]">
+                              {d.formattedDate} ({d.dayOfWeek})
                             </td>
                             {generatedReport.areaSummaries.map((s) => (
                               <td key={s.area.id} className="py-2.5 px-4 text-right font-stat">
@@ -2487,22 +2465,10 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         isOpen={selectedReportAreaId !== null}
         areaId={selectedReportAreaId}
         report={generatedReport}
-        onClose={() => setSelectedReportAreaId(null)}
-      />
-
-      {/* Daily Visual Summary Modal (triggered by clicking any row in Daily Report Ledger) */}
-      <DailyReportSummaryModal
-        isOpen={selectedReportDailyDate !== null}
-        date={selectedReportDailyDate}
-        report={generatedReport}
-        todayDate={todayDate}
-        currentSlot={serverClock?.detected_slot || null}
-        isOperatingHours={liveIsOperatingHours}
         calendarActivities={calendarActivities}
         closedDaysOfWeek={closedDaysOfWeek}
-        hourClosures={temporaryHourClosures}
-        timeSlots={timeSlots}
-        onClose={() => setSelectedReportDailyDate(null)}
+        temporaryHourClosures={temporaryHourClosures}
+        onClose={() => setSelectedReportAreaId(null)}
       />
 
       {/* Calendar of Activities Management Modal */}
