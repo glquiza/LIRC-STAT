@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
+  ArrowUpDown,
   Building2,
   Calendar,
   Check,
@@ -10,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   FileType2,
+  Filter,
   RefreshCw,
   Users,
   X,
@@ -35,7 +37,20 @@ import {
   formatLibraryHours,
   formatStatDecimal,
   OFFICIAL_SECTION_COLORS,
+  OFFICIAL_SECTIONS_META,
+  OfficialSeatingSectionKey,
+  SeatingSectionSortOrder,
 } from '../utils/seatingStatisticsReport';
+
+const ALL_SECTION_KEYS: OfficialSeatingSectionKey[] = OFFICIAL_SECTIONS_META.map((s) => s.key);
+
+const SECTION_FILTER_LABELS: Record<OfficialSeatingSectionKey, { label: string; hint?: string }> = {
+  filipiniana: { label: 'Filipiniana' },
+  reading_areas: { label: 'Reading Areas', hint: 'Circulation & Periodicals' },
+  learning_commons: { label: 'Learning Commons' },
+  discussion_rooms: { label: 'Discussion Rooms' },
+  reference: { label: 'Reference' },
+};
 import {
   exportSeatingStatisticsToExcel,
   exportSeatingStatisticsToPDF,
@@ -79,6 +94,8 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
   const [selectedYear, setSelectedYear] = useState<number>(initialYear);
   const [semester, setSemester] = useState<string>(institutionalSettings.semester);
   const [schoolYear, setSchoolYear] = useState<string>(institutionalSettings.schoolYear);
+  const [selectedSectionKeys, setSelectedSectionKeys] = useState<OfficialSeatingSectionKey[]>(ALL_SECTION_KEYS);
+  const [sortBy, setSortBy] = useState<SeatingSectionSortOrder>('default');
 
   // Signatories (Prepared By Name automatically locked to logged-in Librarian)
   const [preparedByPosition, setPreparedByPosition] = useState<string>(
@@ -100,6 +117,8 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
     if (isOpen) {
       setSelectedMonth(initialMonth);
       setSelectedYear(initialYear);
+      setSelectedSectionKeys(ALL_SECTION_KEYS);
+      setSortBy('default');
     }
   }, [isOpen, initialMonth, initialYear]);
 
@@ -149,6 +168,19 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
     }
   }, [isOpen, loadMonthRecords]);
 
+  const handleToggleSection = (key: OfficialSeatingSectionKey) => {
+    setSelectedSectionKeys((prev) => {
+      if (prev.includes(key)) {
+        if (prev.length === 1) {
+          onNotify('error', 'At least one library area must remain selected.');
+          return prev;
+        }
+        return prev.filter((k) => k !== key);
+      }
+      return [...prev, key];
+    });
+  };
+
   // Compute automated statistical report reactively
   const reportData = useMemo(() => {
     return computeSeatingStatisticsReport({
@@ -168,6 +200,8 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
       preparedByPosition,
       notedByName,
       notedByPosition,
+      selectedSectionKeys,
+      sortBy,
     });
   }, [
     selectedMonth,
@@ -185,6 +219,8 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
     preparedByPosition,
     notedByName,
     notedByPosition,
+    selectedSectionKeys,
+    sortBy,
   ]);
 
   const handleSaveSignatoryDefaults = async () => {
@@ -360,6 +396,124 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
               </button>
             </div>
 
+            {/* Area Filtering & Sorting Controls */}
+            <div className="pt-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#332F2B] dark:text-[#F0E8DE]">
+                    <Filter className="w-3.5 h-3.5 text-[#A83232]" />
+                    Library Area Filter
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      !reportData.isAreaFiltered
+                        ? 'bg-[#F2F6EE] dark:bg-[#1E2618] text-[#455436] dark:text-[#A5C38A] border-[#C9D8B8] dark:border-[#3D4E2E]'
+                        : 'bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] border-[#E8BDBD] dark:border-[#5C2424]'
+                    }`}
+                  >
+                    {!reportData.isAreaFiltered
+                      ? 'All Areas (Default · 5 Sections)'
+                      : selectedSectionKeys.length === 1
+                      ? `Single Area · ${reportData.areaFilterLabel}`
+                      : `Multiple Areas · ${selectedSectionKeys.length} of ${ALL_SECTION_KEYS.length} Selected`}
+                  </span>
+                  <span className="text-[10px] text-[#6E665E] dark:text-[#A6998C]">
+                    (Baggage excluded)
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSectionKeys(ALL_SECTION_KEYS)}
+                    disabled={!reportData.isAreaFiltered}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer disabled:cursor-default ${
+                      !reportData.isAreaFiltered
+                        ? 'bg-[#71865A] text-white border-[#71865A]'
+                        : 'bg-[#FAF5EE] dark:bg-[#25201A] hover:bg-[#F5EBDD] text-[#332F2B] dark:text-[#F0E8DE] border-[#D6C3A9] dark:border-[#383028]'
+                    }`}
+                  >
+                    All Areas
+                  </button>
+
+                  <div className="inline-flex items-center gap-1.5">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-[#6E665E] dark:text-[#A6998C]" />
+                    <select
+                      aria-label="Sort library areas"
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as SeatingSectionSortOrder)}
+                      className="px-2.5 py-1 rounded-lg bg-[#FAF5EE] dark:bg-[#25201A] border border-[#D6C3A9] dark:border-[#383028] text-[11px] font-semibold text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:border-[#A83232]"
+                    >
+                      <option value="default">Sort: Standard Order</option>
+                      <option value="name_asc">Sort: Area Name (A–Z)</option>
+                      <option value="users_desc">Sort: Highest Users First</option>
+                      <option value="users_asc">Sort: Lowest Users First</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {OFFICIAL_SECTIONS_META.map((meta) => {
+                  const isChecked = selectedSectionKeys.includes(meta.key);
+                  const isSoleSelected = isChecked && selectedSectionKeys.length === 1;
+                  const metaLabel = SECTION_FILTER_LABELS[meta.key];
+                  const accent = OFFICIAL_SECTION_COLORS[meta.key];
+
+                  return (
+                    <div
+                      key={meta.key}
+                      className={`group inline-flex items-center rounded-xl border transition ${
+                        isChecked
+                          ? 'bg-[#FFFDF9] dark:bg-[#28211B] border-[#A83232]/50 shadow-2xs'
+                          : 'bg-[#FAF5EE]/50 dark:bg-[#191512] border-[#E6D7C3] dark:border-[#383028] opacity-70 hover:opacity-100'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSection(meta.key)}
+                        aria-pressed={isChecked}
+                        className="px-2.5 py-1.5 inline-flex items-center gap-2 text-left cursor-pointer"
+                      >
+                        <span
+                          className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${
+                            isChecked
+                              ? 'bg-[#A83232] border-[#A83232] text-white'
+                              : 'bg-white dark:bg-[#1C1814] border-[#D6C3A9] dark:border-[#4A4036]'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        </span>
+                        <span
+                          className="w-2.5 h-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: accent }}
+                        />
+                        <span className="text-xs font-semibold text-[#332F2B] dark:text-[#F0E8DE]">
+                          {metaLabel.label}
+                          {metaLabel.hint && (
+                            <span className="text-[10px] font-normal text-[#6E665E] dark:text-[#A6998C] ml-1">
+                              ({metaLabel.hint})
+                            </span>
+                          )}
+                        </span>
+                      </button>
+
+                      {!isSoleSelected && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSectionKeys([meta.key])}
+                          title={`Show only ${metaLabel.label}`}
+                          className="mr-1.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold text-[#A83232] dark:text-[#F5A3A3] hover:bg-[#FDF3F3] dark:hover:bg-[#331717] transition cursor-pointer"
+                        >
+                          Only
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Automated Schedule & Exclusion Audit Strip */}
             <div className="pt-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[#6E665E] dark:text-[#A6998C]">
               <span className="inline-flex items-center gap-1 font-medium text-[#332F2B] dark:text-[#F0E8DE]">
@@ -502,10 +656,13 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
           {/* 4. OFFICIAL PRINT-READY DOCUMENT PREVIEW */}
           <div className="rounded-2xl border-2 border-[#D6C3A9] dark:border-[#383028] bg-white text-[#332F2B] shadow-md overflow-hidden">
             {/* Preview Banner Strip */}
-            <div className="px-4 py-2 bg-[#332F2B] text-[#FAF5EE] text-[11px] font-semibold flex items-center justify-between">
+            <div className="px-4 py-2 bg-[#332F2B] text-[#FAF5EE] text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#E7B84B]" />
                 Official Document Preview — {reportData.monthLabel}
+                {reportData.isAreaFiltered
+                  ? ` · ${reportData.sections.length === 1 ? reportData.sections[0].proseName : `${reportData.sections.length} Selected Areas`}`
+                  : ''}
               </span>
               <span className="text-[#D6C3A9] font-stat">
                 Matches PDF, Word &amp; Excel exports
@@ -543,6 +700,11 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                       <div className="inline-block mt-1 px-3 py-0.5 rounded-full bg-[#FAF5EE] border border-[#E6D7C3] text-xs font-bold text-[#A83232]">
                         {reportData.monthLabel}
                       </div>
+                      {reportData.isAreaFiltered && (
+                        <p className="text-[11px] font-semibold text-[#5C544E] pt-1">
+                          Areas Included: {reportData.areaFilterLabel}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -862,7 +1024,11 @@ export const SeatingStatisticsReportModal: React.FC<SeatingStatisticsReportModal
                       })}
 
                       <div className="px-3 py-2 rounded-lg bg-[#F5EBDD] border border-[#D6C3A9] flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#1E1B18]">
-                        <span>OVERALL TOTAL (ALL 5 SECTIONS)</span>
+                        <span>
+                          {reportData.isAreaFiltered
+                            ? `SELECTED ${reportData.sections.length === 1 ? 'SECTION' : `SECTIONS (${reportData.sections.length})`} TOTAL`
+                            : 'OVERALL TOTAL (ALL 5 SECTIONS)'}
+                        </span>
                         <span className="font-stat text-[#A83232]">
                           {reportData.grandTotalUsers.toLocaleString()} users ·{' '}
                           {formatStatDecimal(reportData.grandAverageUsersPerDay)}/day ·{' '}

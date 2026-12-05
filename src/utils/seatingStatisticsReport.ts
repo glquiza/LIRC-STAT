@@ -21,6 +21,12 @@ export type OfficialSeatingSectionKey =
   | 'discussion_rooms'
   | 'reference';
 
+export type SeatingSectionSortOrder =
+  | 'default'
+  | 'name_asc'
+  | 'users_desc'
+  | 'users_asc';
+
 export const OFFICIAL_SECTION_COLORS: Record<OfficialSeatingSectionKey, string> = {
   filipiniana: '#A83232',
   reading_areas: '#2E5A44',
@@ -74,10 +80,14 @@ export interface SeatingStatisticsReportData {
   excludedPartialHoursTotal: number;
   daysWithPartialClosures: number;
 
-  // Per-section statistics (5 official sections)
+  // Per-section statistics (filtered/sorted official sections)
   sections: OfficialSeatingSectionStats[];
+  selectedSectionKeys: OfficialSeatingSectionKey[];
+  isAreaFiltered: boolean;
+  areaFilterLabel: string;
+  sortBy: SeatingSectionSortOrder;
 
-  // Consolidated grand totals across all 5 official sections
+  // Consolidated grand totals across displayed official sections
   grandTotalUsers: number;
   grandAverageUsersPerDay: number;
   grandAverageUsersPerHour: number;
@@ -113,9 +123,11 @@ export interface ComputeSeatingStatisticsParams {
   preparedByPosition: string;
   notedByName: string;
   notedByPosition: string;
+  selectedSectionKeys?: OfficialSeatingSectionKey[];
+  sortBy?: SeatingSectionSortOrder;
 }
 
-const OFFICIAL_SECTIONS_META: Array<{
+export const OFFICIAL_SECTIONS_META: Array<{
   key: OfficialSeatingSectionKey;
   title: string;
   subtitle?: string;
@@ -259,6 +271,8 @@ export function computeSeatingStatisticsReport(
     preparedByPosition,
     notedByName,
     notedByPosition,
+    selectedSectionKeys: requestedSectionKeys,
+    sortBy = 'default',
   } = params;
 
   const { startDate, endDate } = getMonthDateRange(year, month);
@@ -421,7 +435,7 @@ export function computeSeatingStatisticsReport(
   const safeStudentPop = monthlyStudentTotal;
   const safeFacultyPop = monthlyFacultyTotal;
 
-  const sections: OfficialSeatingSectionStats[] = OFFICIAL_SECTIONS_META.map((meta) => {
+  const allSections: OfficialSeatingSectionStats[] = OFFICIAL_SECTIONS_META.map((meta) => {
     const acc = sectionAccum.get(meta.key)!;
     const totalUsers = acc.totalUsers;
     const averageUsersPerDay = totalSchoolDays > 0 ? totalUsers / totalSchoolDays : 0;
@@ -445,6 +459,30 @@ export function computeSeatingStatisticsReport(
     };
   });
 
+  // 5. Apply optional area filter and sort order without altering underlying statistical calculations
+  const allValidKeys = OFFICIAL_SECTIONS_META.map((m) => m.key);
+  const requestedSet =
+    requestedSectionKeys && requestedSectionKeys.length > 0
+      ? new Set(requestedSectionKeys.filter((k) => allValidKeys.includes(k)))
+      : new Set(allValidKeys);
+  const activeKeySet = requestedSet.size > 0 ? requestedSet : new Set(allValidKeys);
+  const normalizedSelectedKeys = allValidKeys.filter((k) => activeKeySet.has(k));
+  const isAreaFiltered = normalizedSelectedKeys.length < OFFICIAL_SECTIONS_META.length;
+
+  const filteredSections = allSections.filter((s) => activeKeySet.has(s.key));
+  const sections = [...filteredSections];
+  if (sortBy === 'name_asc') {
+    sections.sort((a, b) => a.proseName.localeCompare(b.proseName));
+  } else if (sortBy === 'users_desc') {
+    sections.sort((a, b) => b.totalUsers - a.totalUsers);
+  } else if (sortBy === 'users_asc') {
+    sections.sort((a, b) => a.totalUsers - b.totalUsers);
+  }
+
+  const areaFilterLabel = isAreaFiltered
+    ? sections.map((s) => s.proseName).join(', ')
+    : 'All Areas';
+
   const grandTotalUsers = sections.reduce((sum, s) => sum + s.totalUsers, 0);
   const grandAverageUsersPerDay =
     totalSchoolDays > 0 ? grandTotalUsers / totalSchoolDays : 0;
@@ -453,7 +491,7 @@ export function computeSeatingStatisticsReport(
   const grandStudentUsagePercentage =
     safeStudentPop > 0 ? (grandAverageUsersPerDay / safeStudentPop) * 100 : 0;
 
-  // 5. Pre-export validation checks
+  // 6. Pre-export validation checks
   const validationErrors: string[] = [];
   const validationWarnings: string[] = [];
 
@@ -470,7 +508,9 @@ export function computeSeatingStatisticsReport(
 
   if (grandTotalUsers === 0) {
     validationWarnings.push(
-      `No eligible student occupancy records were found in the database for ${monthLabel}.`
+      isAreaFiltered && safeStudentPop > 0
+        ? `No eligible student occupancy records were found for the selected area(s) in ${monthLabel}.`
+        : `No eligible student occupancy records were found in the database for ${monthLabel}.`
     );
   }
   if (!notedByName.trim()) {
@@ -506,6 +546,10 @@ export function computeSeatingStatisticsReport(
     excludedPartialHoursTotal,
     daysWithPartialClosures,
     sections,
+    selectedSectionKeys: normalizedSelectedKeys,
+    isAreaFiltered,
+    areaFilterLabel,
+    sortBy,
     grandTotalUsers,
     grandAverageUsersPerDay,
     grandAverageUsersPerHour,

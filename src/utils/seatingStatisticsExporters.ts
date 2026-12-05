@@ -30,6 +30,17 @@ function sanitizeFileSlug(label: string): string {
     .slice(0, 48);
 }
 
+function getReportFileSuffix(report: SeatingStatisticsReportData): string {
+  if (!report.isAreaFiltered) return '';
+  if (report.sections.length === 1) {
+    return `_${sanitizeFileSlug(report.sections[0].proseName)}`;
+  }
+  if (report.sections.length === 2) {
+    return `_${sanitizeFileSlug(report.sections.map((s) => s.proseName).join('_'))}`;
+  }
+  return `_${report.sections.length}_Areas`;
+}
+
 const CJC_HEADER_ASPECT = 98 / 1024;
 
 async function loadHeaderBannerAssets(): Promise<{ dataUrl: string; bytes: Uint8Array } | null> {
@@ -235,10 +246,14 @@ function renderSeatingSummaryPieChart(report: SeatingStatisticsReportData): Rend
   ctx.lineWidth = 1.5;
   ctx.strokeRect(legendX, footerY, legendW, 44);
 
+  const totalBarLabel = report.isAreaFiltered
+    ? `SELECTED ${report.sections.length === 1 ? 'SECTION' : `SECTIONS (${report.sections.length})`} TOTAL`
+    : 'OVERALL TOTAL (ALL 5 SECTIONS)';
+
   ctx.fillStyle = '#1E1B18';
   ctx.font = 'bold 14.5px system-ui, -apple-system, Segoe UI, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('OVERALL TOTAL (ALL 5 SECTIONS)', legendX + 14, footerY + 27);
+  ctx.fillText(totalBarLabel, legendX + 14, footerY + 27);
 
   ctx.fillStyle = '#A83232';
   ctx.font = 'bold 15px system-ui, -apple-system, Segoe UI, sans-serif';
@@ -304,7 +319,18 @@ export async function exportSeatingStatisticsToPDF(
     { align: 'center' }
   );
 
-  y += 46;
+  if (report.isAreaFiltered) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(168, 50, 50);
+    doc.text(`Areas Included: ${report.areaFilterLabel}`, pageWidth / 2, y + 48, {
+      align: 'center',
+      maxWidth: contentWidth,
+    });
+    y += 58;
+  } else {
+    y += 46;
+  }
   doc.setDrawColor(214, 195, 169);
   doc.setLineWidth(1);
   doc.line(margin, y, pageWidth - margin, y);
@@ -517,7 +543,7 @@ export async function exportSeatingStatisticsToPDF(
   doc.text(report.preparedByPosition, leftSigX, sigY + 44);
   doc.text(report.notedByPosition, rightSigX, sigY + 44);
 
-  doc.save(`LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}.pdf`);
+  doc.save(`LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}${getReportFileSuffix(report)}.pdf`);
 }
 
 /**
@@ -641,7 +667,7 @@ export async function exportSeatingStatisticsToWord(
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 200 },
+      spacing: { after: report.isAreaFiltered ? 60 : 200 },
       children: [
         new TextRun({
           text: report.monthLabel,
@@ -653,6 +679,24 @@ export async function exportSeatingStatisticsToWord(
       ],
     })
   );
+
+  if (report.isAreaFiltered) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 180 },
+        children: [
+          new TextRun({
+            text: `Areas Included: ${report.areaFilterLabel}`,
+            bold: true,
+            size: 18,
+            color: '5C544E',
+            font: 'Calibri',
+          }),
+        ],
+      })
+    );
+  }
 
   // General Population Table
   children.push(
@@ -908,7 +952,7 @@ export async function exportSeatingStatisticsToWord(
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}.docx`;
+  link.download = `LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}${getReportFileSuffix(report)}.docx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -943,9 +987,12 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
   setCell(2, 0, report.reportTitle);
   setCell(3, 0, `${report.semester}, SY: ${report.schoolYear}`);
   setCell(4, 0, `Reporting Month: ${report.monthLabel}`);
+  if (report.isAreaFiltered) {
+    setCell(5, 0, `Areas Included: ${report.areaFilterLabel}`);
+  }
 
   // General Population Information (Rows 6..10 -> Excel rows 7..11)
-  // B8 (r=7,c=1) = Student Pop (live sum of the 5 sections in this month: B15:B19)
+  // B8 (r=7,c=1) = Student Pop (live sum of the 5 sections in this month when unfiltered: B15:B19; preserved month total when filtered)
   // B9 (r=8,c=1) = Faculty Pop (overall faculty observed in this month)
   // B10 (r=9,c=1) = Total School Days
   // B11 (r=10,c=1) = Library Hours per Day
@@ -955,10 +1002,17 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
 
   setCell(6, 0, 'GENERAL POPULATION & SCHEDULE SUMMARY (AUTOMATICALLY COMPUTED)');
   setCell(7, 0, 'Total Student Population (Month Summary)');
-  setCell(7, 1, report.totalStudentPopulation, {
-    f: `SUM(B${firstExcelRow}:B${lastExcelRow})`,
-    z: '#,##0',
-  });
+  setCell(
+    7,
+    1,
+    report.totalStudentPopulation,
+    report.isAreaFiltered
+      ? { z: '#,##0' }
+      : {
+          f: `SUM(B${firstExcelRow}:B${lastExcelRow})`,
+          z: '#,##0',
+        }
+  );
 
   setCell(8, 0, 'Total Faculty Population (Month Summary)');
   setCell(8, 1, report.totalFacultyPopulation, { z: '#,##0' });
@@ -1004,7 +1058,11 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
   const totalRow = firstSecRow + report.sections.length;
   const totalExcelRow = totalRow + 1;
 
-  setCell(totalRow, 0, 'OVERALL TOTAL (ALL 5 SECTIONS)');
+  const excelTotalLabel = report.isAreaFiltered
+    ? `SELECTED ${report.sections.length === 1 ? 'SECTION' : `SECTIONS (${report.sections.length})`} TOTAL`
+    : 'OVERALL TOTAL (ALL 5 SECTIONS)';
+
+  setCell(totalRow, 0, excelTotalLabel);
   setCell(totalRow, 1, report.grandTotalUsers, {
     f: `SUM(B${firstExcelRow}:B${lastExcelRow})`,
     z: '#,##0',
@@ -1119,7 +1177,7 @@ export function exportSeatingStatisticsToExcel(report: SeatingStatisticsReportDa
   wsAudit['!cols'] = [{ wch: 46 }, { wch: 42 }];
   XLSX.utils.book_append_sheet(wb, wsAudit, 'Schedule & Exclusions');
 
-  XLSX.writeFile(wb, `LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}.xlsx`);
+  XLSX.writeFile(wb, `LIRC_Seating_Statistics_${sanitizeFileSlug(report.monthLabel)}${getReportFileSuffix(report)}.xlsx`);
 }
 
 // =============================================================================
