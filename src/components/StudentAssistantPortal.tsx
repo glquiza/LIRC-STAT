@@ -3852,9 +3852,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                       <span className="w-2 h-2 rounded-full bg-[#71865A]" />
                       Service Duty Stations ({EXEMPT_DUTY_AREAS.length})
                     </h3>
-                    <p className="text-xs text-[#8B7355] dark:text-[#A89887] mt-0.5">
-                      Baggage counter, circulation desk, and service support duty stations. Click Enter Area to mark your scheduled duty.
-                    </p>
                   </div>
                 </div>
 
