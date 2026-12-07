@@ -4019,9 +4019,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                       Librarian Assigned
                     </span>
                   </div>
-                  <p className="text-xs text-[#6E665E] dark:text-[#A6998C] mt-0.5">
-                    Review your daily duty shifts, time blocks, and assigned stations (Monday – Saturday).
-                  </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
