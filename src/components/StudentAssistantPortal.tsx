@@ -226,9 +226,9 @@ const DAY_CARD_BEIGE_STYLE = {
   dot: 'bg-[#9E876D]',
   bar: 'bg-[#CBB69C]',
   cardBase:
-    'bg-[#E6D7C3]/45 dark:bg-[#262019] border-[#E6D7C3] dark:border-[#4D4032] hover:border-[#B59E82] hover:bg-[#E6D7C3]/75 dark:hover:bg-[#30281F]',
+    'bg-[#E6D7C3]/45 dark:bg-[#262019] border-[#E6D7C3] dark:border-[#4D4032] hover:border-[#B59E82]',
   cardSelected:
-    'bg-[#E6D7C3] dark:bg-[#382F25] border-[#A88F71] ring-2 ring-[#CBB69C]/60 shadow-sm',
+    'bg-[#E6D7C3]/45 dark:bg-[#262019] border-[#8C7255] dark:border-[#CBB69C] ring-2 ring-[#8C7255]/35 dark:ring-[#CBB69C]/35 shadow-sm',
   titleSelected: 'text-[#332F2B] dark:text-[#F0E8DE]',
   badgeFilled:
     'bg-[#FAF5EE] dark:bg-[#332B22] text-[#5C4E3F] dark:text-[#E6D7C3] border border-[#D4C1A9] dark:border-[#5C4E3F]',
