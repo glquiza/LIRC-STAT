@@ -222,29 +222,29 @@ function playGentleChime(): void {
   }
 }
 
-const TUESDAY_YELLOW_DAY_STYLE = {
-  dot: 'bg-[#D99B26]',
-  bar: 'bg-[#E7B84B]',
+const DAY_CARD_BEIGE_STYLE = {
+  dot: 'bg-[#9E876D]',
+  bar: 'bg-[#CBB69C]',
   cardBase:
-    'bg-[#FFFBF0] dark:bg-[#261F0E] border-[#EBD89B] dark:border-[#5C4818] hover:border-[#D99B26]/80 hover:bg-[#FEF4D6] dark:hover:bg-[#302712]',
+    'bg-[#E6D7C3]/45 dark:bg-[#262019] border-[#E6D7C3] dark:border-[#4D4032] hover:border-[#B59E82] hover:bg-[#E6D7C3]/75 dark:hover:bg-[#30281F]',
   cardSelected:
-    'bg-gradient-to-br from-[#FEF3D1] to-[#FFFBF0] dark:from-[#382C12] dark:to-[#28200E] border-[#D99B26] ring-2 ring-[#E7B84B]/45 shadow-sm',
-  titleSelected: 'text-[#8A5904] dark:text-[#F5D075]',
+    'bg-[#E6D7C3] dark:bg-[#382F25] border-[#A88F71] ring-2 ring-[#CBB69C]/60 shadow-sm',
+  titleSelected: 'text-[#332F2B] dark:text-[#F0E8DE]',
   badgeFilled:
-    'bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#8A5904] dark:text-[#F5D075] border border-[#E7B84B]/60 dark:border-[#6B501B]',
+    'bg-[#FAF5EE] dark:bg-[#332B22] text-[#5C4E3F] dark:text-[#E6D7C3] border border-[#D4C1A9] dark:border-[#5C4E3F]',
   summaryBanner:
-    'bg-gradient-to-r from-[#FFFBF0] to-[#FAF5EE] dark:from-[#261F0E] dark:to-[#221D18] border-[#EBD89B] dark:border-[#5C4818]',
+    'bg-gradient-to-r from-[#E6D7C3]/60 to-[#FAF5EE] dark:from-[#262019] dark:to-[#221D18] border-[#E6D7C3] dark:border-[#4D4032]',
 };
 
-const DAY_GROUP_COLOR_STYLES: Record<DayGroup, typeof TUESDAY_YELLOW_DAY_STYLE> = {
-  Monday: TUESDAY_YELLOW_DAY_STYLE,
-  Tuesday: TUESDAY_YELLOW_DAY_STYLE,
-  Wednesday: TUESDAY_YELLOW_DAY_STYLE,
-  Thursday: TUESDAY_YELLOW_DAY_STYLE,
-  Friday: TUESDAY_YELLOW_DAY_STYLE,
-  Saturday: TUESDAY_YELLOW_DAY_STYLE,
-  MWF: TUESDAY_YELLOW_DAY_STYLE,
-  TTh: TUESDAY_YELLOW_DAY_STYLE,
+const DAY_GROUP_COLOR_STYLES: Record<DayGroup, typeof DAY_CARD_BEIGE_STYLE> = {
+  Monday: DAY_CARD_BEIGE_STYLE,
+  Tuesday: DAY_CARD_BEIGE_STYLE,
+  Wednesday: DAY_CARD_BEIGE_STYLE,
+  Thursday: DAY_CARD_BEIGE_STYLE,
+  Friday: DAY_CARD_BEIGE_STYLE,
+  Saturday: DAY_CARD_BEIGE_STYLE,
+  MWF: DAY_CARD_BEIGE_STYLE,
+  TTh: DAY_CARD_BEIGE_STYLE,
 };
 
 export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
