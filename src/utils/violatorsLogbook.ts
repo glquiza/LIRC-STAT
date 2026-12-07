@@ -163,7 +163,11 @@ export function calculateEffectiveRemainingSeconds(record: LibraryViolationRecor
     return Math.max(0, record.remaining_seconds);
   }
   if (record.timer_status === 'running' && record.timer_started_at) {
-    const elapsed = Math.floor((Date.now() - new Date(record.timer_started_at).getTime()) / 1000);
+    const startedMs = new Date(record.timer_started_at).getTime();
+    if (Number.isNaN(startedMs)) {
+      return Math.max(0, record.remaining_seconds);
+    }
+    const elapsed = Math.max(0, Math.floor((Date.now() - startedMs) / 1000));
     const remaining = record.remaining_seconds - elapsed;
     return Math.max(0, remaining);
   }
@@ -355,7 +359,7 @@ export function parseCarrierViolationRecord(row: {
           type: 'update',
           id: String(parsed.id),
           updates: parsed.updates,
-          updated_at: parsed.updated_at || new Date().toISOString(),
+          updated_at: parsed.updated_at || '1970-01-01T00:00:00.000Z',
         };
       }
     } catch {
@@ -495,8 +499,27 @@ export async function syncViolatorsQueue(
                 updated_at: rec.updated_at,
               },
             ]);
-            if (!insErr || insErr.code === '23505') {
+            if (!insErr) {
               nativeOk = true;
+            } else if (insErr.code === '23505') {
+              // Row already exists (e.g. timer was started while create was in flight) — sync latest timer state
+              const { error: updAfterDupErr } = await supabase
+                .from('library_violations')
+                .update({
+                  remaining_seconds: rec.remaining_seconds,
+                  timer_status: rec.timer_status,
+                  timer_started_at: rec.timer_started_at,
+                  completed_at: rec.completed_at,
+                  timer_duration_seconds: rec.timer_duration_seconds,
+                  notes: rec.notes || '',
+                  updated_at: rec.updated_at,
+                })
+                .eq('id', rec.id);
+              if (!updAfterDupErr) {
+                nativeOk = true;
+              } else if (isNetworkError(updAfterDupErr)) {
+                nativeNetworkFail = true;
+              }
             } else if (isNetworkError(insErr)) {
               nativeNetworkFail = true;
             }
@@ -709,15 +732,22 @@ export async function syncViolatorsQueue(
 
 registerViolatorsSyncRunner(syncViolatorsQueue);
 
+let violationsMutationEpoch = 0;
+
 function applyPendingQueueOverlay(
   recordsMap: Map<string, LibraryViolationRecord>,
   deletedIds: Set<string>
 ) {
-  const pendingQueue = getViolatorsQueue().sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+  const pendingQueue = getViolatorsQueue()
+    .filter((i) => i.status !== 'error')
+    .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
   for (const item of pendingQueue) {
     if (item.action === 'create' && item.record) {
-      if (!deletedIds.has(item.record.id.toLowerCase()) && !recordsMap.has(item.record.id)) {
-        recordsMap.set(item.record.id, item.record);
+      if (!deletedIds.has(item.record.id.toLowerCase())) {
+        const existing = recordsMap.get(item.record.id);
+        if (!existing || new Date(item.record.updated_at).getTime() >= new Date(existing.updated_at).getTime()) {
+          recordsMap.set(item.record.id, item.record);
+        }
       }
     } else if (item.action === 'update' && item.updates) {
       const target = recordsMap.get(item.violationId);
@@ -768,6 +798,7 @@ export function getCachedViolationsImmediate(): LibraryViolationRecord[] {
  */
 export async function fetchViolations(supabase?: SupabaseClient | null): Promise<LibraryViolationRecord[]> {
   const deletedIds = getDeletedViolationIds();
+  const epochAtStart = violationsMutationEpoch;
 
   if (!supabase || !isBrowserOnline()) {
     return getCachedViolationsImmediate();
@@ -869,7 +900,18 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
     }
   }
 
-  // 3. Apply any pending offline queue items cleanly on top of fetched server data (without mutating queue)
+  // 3. Preserve any local records touched while this fetch was in-flight (prevents stale SELECT resetting active timers)
+  if (violationsMutationEpoch !== epochAtStart) {
+    const localSnapshot = getCachedViolationsImmediate();
+    localSnapshot.forEach((localRec) => {
+      const fetchedRec = recordsMap.get(localRec.id);
+      if (!fetchedRec || new Date(localRec.updated_at).getTime() >= new Date(fetchedRec.updated_at).getTime()) {
+        recordsMap.set(localRec.id, localRec);
+      }
+    });
+  }
+
+  // 4. Apply any pending offline queue items cleanly on top of fetched server data (without mutating queue)
   applyPendingQueueOverlay(recordsMap, deletedIds);
 
   // 4. Final filter & sort (pass broadcastLocal = false so read never re-triggers subscribeToViolations loop)
@@ -927,6 +969,7 @@ export async function createViolation(
   };
 
   // Immediate 0ms local update + persistent offline queue guarantee (zero data loss)
+  violationsMutationEpoch += 1;
   const current = getViolationsFromStorage();
   const updated = [newRecord, ...current.filter((r) => r.id !== id)];
   saveViolationsToStorage(updated, false);
@@ -951,6 +994,7 @@ export async function updateViolationTimer(
   supabase?: SupabaseClient | null,
   fallbackRecord?: LibraryViolationRecord
 ): Promise<LibraryViolationRecord | null> {
+  violationsMutationEpoch += 1;
   const current = getViolationsFromStorage();
   const index = current.findIndex((r) => r.id === id);
   const target = index !== -1 ? current[index] : fallbackRecord;
@@ -989,6 +1033,7 @@ export async function removeViolation(
   carrierId?: string
 ): Promise<boolean> {
   // 1. Mark as deleted locally
+  violationsMutationEpoch += 1;
   recordDeletedViolationId(id);
   if (carrierId) recordDeletedViolationId(carrierId);
 

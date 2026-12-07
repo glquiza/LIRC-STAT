@@ -125,6 +125,8 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
   // Wall-clock tick for running countdowns
   const [, setTick] = useState<number>(0);
   const completingIdsRef = useRef<Set<string>>(new Set());
+  const recordsRef = useRef<LibraryViolationRecord[]>(records);
+  recordsRef.current = records;
   const [syncStatus, setSyncStatus] = useState<OfflineSyncStatusSnapshot>(() =>
     getOfflineSyncStatus()
   );
@@ -182,27 +184,42 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     };
   }, []);
 
-  // Timer interval: tick every second if any timer is running
+  // Timer interval: tick every second while any timer is running
+  const hasRunningTimers = records.some((r) => resolveEffectiveTimerStatus(r) === 'running');
   useEffect(() => {
-    const hasRunningTimers = records.some((r) => resolveEffectiveTimerStatus(r) === 'running');
     if (!hasRunningTimers) return;
 
     const interval = setInterval(() => {
       setTick((prev) => prev + 1);
 
       // Check for records that just hit 00:00 to trigger auto-complete
-      records.forEach((record) => {
+      recordsRef.current.forEach((record) => {
         if (record.timer_status === 'running') {
           const remaining = calculateEffectiveRemainingSeconds(record);
           if (remaining <= 0 && !completingIdsRef.current.has(record.id)) {
             completingIdsRef.current.add(record.id);
+            const nowIso = new Date().toISOString();
+            setRecords((prev) =>
+              prev.map((r) =>
+                r.id === record.id
+                  ? {
+                      ...r,
+                      timer_status: 'completed',
+                      remaining_seconds: 0,
+                      completed_at: nowIso,
+                      timer_started_at: null,
+                      updated_at: nowIso,
+                    }
+                  : r
+              )
+            );
             // Mark completed in database/storage
             updateViolationTimer(
               record.id,
               {
                 timer_status: 'completed',
                 remaining_seconds: 0,
-                completed_at: new Date().toISOString(),
+                completed_at: nowIso,
                 timer_started_at: null,
               },
               supabase,
@@ -216,7 +233,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [records]);
+  }, [hasRunningTimers]);
 
   // Keep parent notified of active (running/paused) count for badges
   useEffect(() => {
