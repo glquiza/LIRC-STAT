@@ -121,34 +121,48 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     getOfflineSyncStatus()
   );
 
-  // Load records
+  // Load records (guarded against re-entrant event storms)
+  const isFetchingRef = useRef<boolean>(false);
+  const debounceTimerRef = useRef<number | null>(null);
+
   const loadData = async () => {
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
     try {
       const data = await fetchViolations(supabase);
       setRecords(data);
     } catch (err) {
       console.error('[ViolatorsLogbook] Load error:', err);
     } finally {
+      isFetchingRef.current = false;
       setLoading(false);
     }
   };
 
   useEffect(() => {
     loadData();
-    const unsubscribe = subscribeToViolations(supabase, () => {
-      loadData();
-    });
+    const scheduleRefresh = () => {
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = window.setTimeout(() => {
+        void loadData();
+      }, 250);
+    };
+    const unsubscribe = subscribeToViolations(supabase, scheduleRefresh);
     const unsubSync = subscribeToOfflineSync(() => {
-      const next = getOfflineSyncStatus();
-      setSyncStatus(next);
+      setSyncStatus(getOfflineSyncStatus());
     });
     const handleOnline = () => {
       syncAllOfflineQueues(supabase).then(() => {
-        loadData();
+        void loadData();
       });
     };
     window.addEventListener('online', handleOnline);
     return () => {
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
       unsubscribe();
       unsubSync();
       window.removeEventListener('online', handleOnline);

@@ -222,6 +222,10 @@ export function getOccupancyQueue(userId?: string): QueuedOccupancyMutation[] {
 }
 
 function setOccupancyQueue(list: QueuedOccupancyMutation[]): void {
+  const nextJson = JSON.stringify(list);
+  if (typeof window !== 'undefined' && localStorage.getItem(OFFLINE_OCCUPANCY_QUEUE_KEY) === nextJson) {
+    return;
+  }
   writeJson(OFFLINE_OCCUPANCY_QUEUE_KEY, list);
   emitOfflineSyncUpdate();
 }
@@ -480,6 +484,10 @@ export function getViolatorsQueue(): QueuedViolationMutation[] {
 }
 
 export function setViolatorsQueue(list: QueuedViolationMutation[]): void {
+  const nextJson = JSON.stringify(list);
+  if (typeof window !== 'undefined' && localStorage.getItem(OFFLINE_VIOLATORS_QUEUE_KEY) === nextJson) {
+    return;
+  }
   writeJson(OFFLINE_VIOLATORS_QUEUE_KEY, list);
   emitOfflineSyncUpdate();
 }
@@ -637,8 +645,8 @@ export function getOfflineSyncStatus(userId?: string): OfflineSyncStatusSnapshot
   const meta = getSyncMeta();
 
   const conflictOccupancyCount = occQueue.filter((i) => i.status === 'conflict').length;
-  const pendingOccupancyCount = occQueue.filter((i) => i.status !== 'conflict').length;
-  const pendingViolationsCount = violQueue.length;
+  const pendingOccupancyCount = occQueue.filter((i) => i.status === 'pending' || i.status === 'syncing').length;
+  const pendingViolationsCount = violQueue.filter((i) => i.status === 'pending' || i.status === 'syncing').length;
   const pendingExitsCount = exitQueue.length;
 
   return {

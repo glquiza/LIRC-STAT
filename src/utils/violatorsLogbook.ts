@@ -216,13 +216,18 @@ export function getViolationsFromStorage(): LibraryViolationRecord[] {
 }
 
 /**
- * Save violations to localStorage and notify other tabs/components
+ * Save violations to localStorage and optionally notify other tabs/components
  */
-export function saveViolationsToStorage(records: LibraryViolationRecord[]): void {
+export function saveViolationsToStorage(
+  records: LibraryViolationRecord[],
+  broadcastLocal = true
+): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(VIOLATORS_STORAGE_KEY, JSON.stringify(records));
-    window.dispatchEvent(new CustomEvent('lirc_violators_updated', { detail: records }));
+    if (broadcastLocal) {
+      window.dispatchEvent(new CustomEvent('lirc_violators_updated', { detail: records }));
+    }
   } catch (err) {
     console.error('[ViolatorsLogbook] Failed to save to localStorage:', err);
   }
@@ -423,223 +428,271 @@ async function persistCarrierRecord(
   return null;
 }
 
+let activeViolatorsSyncPromise: Promise<number> | null = null;
+
 /**
  * Flush any locally queued Violators Logbook mutations (create, update timer, delete) to Supabase.
  */
-export async function syncViolatorsQueue(supabase: SupabaseClient): Promise<number> {
-  const queue = getViolatorsQueue().sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
-  if (queue.length === 0 || !isBrowserOnline()) return 0;
+export async function syncViolatorsQueue(
+  supabase: SupabaseClient,
+  options?: { includeErrored?: boolean }
+): Promise<number> {
+  if (activeViolatorsSyncPromise) {
+    return activeViolatorsSyncPromise;
+  }
 
-  let syncedCount = 0;
-  const remaining: QueuedViolationMutation[] = [];
+  activeViolatorsSyncPromise = (async () => {
+    const queue = getViolatorsQueue().sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+    if (queue.length === 0 || !isBrowserOnline()) return 0;
 
-  for (const item of queue) {
-    if (!isBrowserOnline()) {
-      remaining.push(item);
-      continue;
-    }
+    const pendingItems = queue.filter((i) =>
+      options?.includeErrored ? true : i.status !== 'error'
+    );
+    if (pendingItems.length === 0) return 0;
 
-    try {
-      if (item.action === 'create' && item.record) {
-        const rec = item.record;
-        let nativeOk = true;
+    let syncedCount = 0;
+    const remaining: QueuedViolationMutation[] = queue.filter((i) =>
+      options?.includeErrored ? false : i.status === 'error'
+    );
 
-        try {
-          const { data: existingNative, error: checkErr } = await supabase
-            .from('library_violations')
-            .select('id')
-            .eq('id', rec.id)
-            .maybeSingle();
+    for (const item of pendingItems) {
+      if (!isBrowserOnline()) {
+        remaining.push(item);
+        continue;
+      }
 
-          if (checkErr) {
-            if (isNetworkError(checkErr)) {
-              nativeOk = false;
-            }
-          } else if (!existingNative) {
-            const { error: insErr } = await supabase.from('library_violations').insert([
-              {
-                id: rec.id,
-                violator_name: rec.violator_name,
-                student_id: rec.student_id,
-                course: rec.course,
-                violation: rec.violation,
-                recorded_by_id: rec.recorded_by_id,
-                recorded_by_name: rec.recorded_by_name,
-                recorded_by_staff_code: rec.recorded_by_staff_code || '',
-                timer_duration_seconds: rec.timer_duration_seconds,
-                remaining_seconds: rec.remaining_seconds,
-                timer_status: rec.timer_status,
-                timer_started_at: rec.timer_started_at,
-                completed_at: rec.completed_at,
-                notes: rec.notes || '',
-                created_at: rec.created_at,
-                updated_at: rec.updated_at,
-              },
-            ]);
-            if (insErr && isNetworkError(insErr)) {
-              nativeOk = false;
-            }
-          }
-        } catch (err) {
-          if (isNetworkError(err)) nativeOk = false;
-        }
+      try {
+        if (item.action === 'create' && item.record) {
+          const rec = item.record;
+          let nativeOk = false;
+          let nativeNetworkFail = false;
 
-        let carrierOk = Boolean(rec.carrierId);
-        if (!carrierOk) {
-          const carrierId = await persistCarrierRecord(rec, supabase);
-          if (carrierId) {
-            carrierOk = true;
-            const cur = getViolationsFromStorage();
-            saveViolationsToStorage(
-              cur.map((r) => (r.id === rec.id ? { ...r, carrierId } : r))
-            );
-          }
-        }
-
-        if (nativeOk || carrierOk) {
-          syncedCount++;
-        } else {
-          remaining.push({
-            ...item,
-            status: 'pending',
-            retryCount: item.retryCount + 1,
-          });
-        }
-      } else if (item.action === 'update' && item.updates) {
-        const updates = item.updates;
-        let nativeNetworkFail = false;
-        let carrierOk = false;
-
-        try {
-          const dbPayload: any = {
-            updated_at: item.updatedAt,
-          };
-          if (updates.timer_status !== undefined) dbPayload.timer_status = updates.timer_status;
-          if (updates.timer_duration_seconds !== undefined) {
-            dbPayload.timer_duration_seconds = updates.timer_duration_seconds;
-          }
-          if (updates.remaining_seconds !== undefined) {
-            dbPayload.remaining_seconds = updates.remaining_seconds;
-          }
-          if (updates.timer_started_at !== undefined) {
-            dbPayload.timer_started_at = updates.timer_started_at;
-          }
-          if (updates.completed_at !== undefined) dbPayload.completed_at = updates.completed_at;
-          if (updates.notes !== undefined) dbPayload.notes = updates.notes;
-
-          const { error: updErr } = await supabase
-            .from('library_violations')
-            .update(dbPayload)
-            .eq('id', item.violationId);
-          if (updErr && isNetworkError(updErr)) {
-            nativeNetworkFail = true;
-          }
-        } catch (err) {
-          if (isNetworkError(err)) nativeNetworkFail = true;
-        }
-
-        try {
-          const updatePayload = {
-            id: item.violationId,
-            updates,
-            updated_at: item.updatedAt,
-          };
-          const b64 = encodeUnicodeBase64(JSON.stringify(updatePayload));
-          const cleanKey = `${item.violationId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}_${Date.now().toString().slice(-4)}`;
-          const { error: rpcErr } = await supabase.rpc('register_staff_account', {
-            p_email: `vupd_${cleanKey}@lirc.internal`,
-            p_username: `vupd_${cleanKey}`,
-            p_password: 'Password123!',
-            p_full_name: `${VIOLATION_UPDATE_PREFIX}${b64}`,
-            p_staff_code: `VIOL_UPD::${item.violationId.slice(0, 16)}`,
-            p_role: 'student_assistant',
-          });
-          if (!rpcErr) {
-            carrierOk = true;
-          }
-        } catch {
-          // ignore
-        }
-
-        if (!nativeNetworkFail && carrierOk) {
-          syncedCount++;
-        } else {
-          remaining.push({
-            ...item,
-            status: 'pending',
-            retryCount: item.retryCount + 1,
-          });
-        }
-      } else if (item.action === 'delete') {
-        let nativeNetworkFail = false;
-        let tombstoneOk = false;
-
-        try {
-          const { error: delErr } = await supabase
-            .from('library_violations')
-            .delete()
-            .eq('id', item.violationId);
-          if (delErr && isNetworkError(delErr)) {
-            nativeNetworkFail = true;
-          }
-        } catch (err) {
-          if (isNetworkError(err)) nativeNetworkFail = true;
-        }
-
-        if (item.carrierId && !item.carrierId.startsWith('viol_')) {
           try {
-            await supabase.rpc('admin_delete_staff_account', { p_user_id: item.carrierId });
+            const { data: existingNative, error: checkErr } = await supabase
+              .from('library_violations')
+              .select('id')
+              .eq('id', rec.id)
+              .maybeSingle();
+
+            if (checkErr) {
+              if (isNetworkError(checkErr)) {
+                nativeNetworkFail = true;
+              }
+            } else if (existingNative) {
+              nativeOk = true;
+            } else {
+              const { error: insErr } = await supabase.from('library_violations').insert([
+                {
+                  id: rec.id,
+                  violator_name: rec.violator_name,
+                  student_id: rec.student_id,
+                  course: rec.course,
+                  violation: rec.violation,
+                  recorded_by_id: rec.recorded_by_id,
+                  recorded_by_name: rec.recorded_by_name,
+                  recorded_by_staff_code: rec.recorded_by_staff_code || '',
+                  timer_duration_seconds: rec.timer_duration_seconds,
+                  remaining_seconds: rec.remaining_seconds,
+                  timer_status: rec.timer_status,
+                  timer_started_at: rec.timer_started_at,
+                  completed_at: rec.completed_at,
+                  notes: rec.notes || '',
+                  created_at: rec.created_at,
+                  updated_at: rec.updated_at,
+                },
+              ]);
+              if (!insErr || insErr.code === '23505') {
+                nativeOk = true;
+              } else if (isNetworkError(insErr)) {
+                nativeNetworkFail = true;
+              }
+            }
+          } catch (err) {
+            if (isNetworkError(err)) nativeNetworkFail = true;
+          }
+
+          let carrierOk = Boolean(rec.carrierId);
+          if (!carrierOk) {
+            const carrierId = await persistCarrierRecord(rec, supabase);
+            if (carrierId) {
+              carrierOk = true;
+              const cur = getViolationsFromStorage();
+              saveViolationsToStorage(
+                cur.map((r) => (r.id === rec.id ? { ...r, carrierId } : r)),
+                false
+              );
+            }
+          }
+
+          if (nativeOk || carrierOk) {
+            syncedCount++;
+          } else if (nativeNetworkFail || !isBrowserOnline()) {
+            remaining.push({
+              ...item,
+              status: 'pending',
+              retryCount: item.retryCount + 1,
+            });
+          } else {
+            // Non-network server rejection: mark error so it doesn't spin endlessly every frame
+            remaining.push({
+              ...item,
+              status: 'error',
+              errorMessage: 'Unable to sync entry with server.',
+              retryCount: item.retryCount + 1,
+            });
+          }
+        } else if (item.action === 'update' && item.updates) {
+          const updates = item.updates;
+          let nativeNetworkFail = false;
+          let nativeOk = false;
+          let carrierOk = false;
+
+          try {
+            const dbPayload: any = {
+              updated_at: item.updatedAt,
+            };
+            if (updates.timer_status !== undefined) dbPayload.timer_status = updates.timer_status;
+            if (updates.timer_duration_seconds !== undefined) {
+              dbPayload.timer_duration_seconds = updates.timer_duration_seconds;
+            }
+            if (updates.remaining_seconds !== undefined) {
+              dbPayload.remaining_seconds = updates.remaining_seconds;
+            }
+            if (updates.timer_started_at !== undefined) {
+              dbPayload.timer_started_at = updates.timer_started_at;
+            }
+            if (updates.completed_at !== undefined) dbPayload.completed_at = updates.completed_at;
+            if (updates.notes !== undefined) dbPayload.notes = updates.notes;
+
+            const { error: updErr } = await supabase
+              .from('library_violations')
+              .update(dbPayload)
+              .eq('id', item.violationId);
+            if (!updErr) nativeOk = true;
+            else if (isNetworkError(updErr)) nativeNetworkFail = true;
+          } catch (err) {
+            if (isNetworkError(err)) nativeNetworkFail = true;
+          }
+
+          try {
+            const updatePayload = {
+              id: item.violationId,
+              updates,
+              updated_at: item.updatedAt,
+            };
+            const b64 = encodeUnicodeBase64(JSON.stringify(updatePayload));
+            const cleanKey = `${item.violationId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}_${Date.now().toString().slice(-4)}`;
+            const { error: rpcErr } = await supabase.rpc('register_staff_account', {
+              p_email: `vupd_${cleanKey}@lirc.internal`,
+              p_username: `vupd_${cleanKey}`,
+              p_password: 'Password123!',
+              p_full_name: `${VIOLATION_UPDATE_PREFIX}${b64}`,
+              p_staff_code: `VIOL_UPD::${item.violationId.slice(0, 16)}`,
+              p_role: 'student_assistant',
+            });
+            if (!rpcErr) carrierOk = true;
           } catch {
             // ignore
           }
-        }
 
-        try {
-          const cleanKey = `${item.violationId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}_${Date.now().toString().slice(-4)}`;
-          const { error: tombErr } = await supabase.rpc('register_staff_account', {
-            p_email: `vdel_${cleanKey}@lirc.internal`,
-            p_username: `vdel_${cleanKey}`,
-            p_password: 'Password123!',
-            p_full_name: `${VIOLATION_DELETE_PREFIX}${item.violationId}`,
-            p_staff_code: `VIOL_DEL::${item.violationId.slice(0, 16)}`,
-            p_role: 'student_assistant',
-          });
-          if (!tombErr) tombstoneOk = true;
-        } catch {
-          // ignore
-        }
+          if (nativeOk || carrierOk) {
+            syncedCount++;
+          } else if (nativeNetworkFail || !isBrowserOnline()) {
+            remaining.push({
+              ...item,
+              status: 'pending',
+              retryCount: item.retryCount + 1,
+            });
+          } else {
+            remaining.push({
+              ...item,
+              status: 'error',
+              errorMessage: 'Unable to sync violation update.',
+              retryCount: item.retryCount + 1,
+            });
+          }
+        } else if (item.action === 'delete') {
+          let nativeNetworkFail = false;
+          let nativeOk = false;
+          let tombstoneOk = false;
 
-        if (!nativeNetworkFail && tombstoneOk) {
-          syncedCount++;
-        } else {
-          remaining.push({
-            ...item,
-            status: 'pending',
-            retryCount: item.retryCount + 1,
-          });
+          try {
+            const { error: delErr } = await supabase
+              .from('library_violations')
+              .delete()
+              .eq('id', item.violationId);
+            if (!delErr) nativeOk = true;
+            else if (isNetworkError(delErr)) nativeNetworkFail = true;
+          } catch (err) {
+            if (isNetworkError(err)) nativeNetworkFail = true;
+          }
+
+          if (item.carrierId && !item.carrierId.startsWith('viol_')) {
+            try {
+              await supabase.rpc('admin_delete_staff_account', { p_user_id: item.carrierId });
+            } catch {
+              // ignore
+            }
+          }
+
+          try {
+            const cleanKey = `${item.violationId.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}_${Date.now().toString().slice(-4)}`;
+            const { error: tombErr } = await supabase.rpc('register_staff_account', {
+              p_email: `vdel_${cleanKey}@lirc.internal`,
+              p_username: `vdel_${cleanKey}`,
+              p_password: 'Password123!',
+              p_full_name: `${VIOLATION_DELETE_PREFIX}${item.violationId}`,
+              p_staff_code: `VIOL_DEL::${item.violationId.slice(0, 16)}`,
+              p_role: 'student_assistant',
+            });
+            if (!tombErr) tombstoneOk = true;
+          } catch {
+            // ignore
+          }
+
+          if (nativeOk || tombstoneOk) {
+            syncedCount++;
+          } else if (nativeNetworkFail || !isBrowserOnline()) {
+            remaining.push({
+              ...item,
+              status: 'pending',
+              retryCount: item.retryCount + 1,
+            });
+          } else {
+            remaining.push({
+              ...item,
+              status: 'error',
+              errorMessage: 'Unable to sync deletion.',
+              retryCount: item.retryCount + 1,
+            });
+          }
         }
+      } catch {
+        remaining.push({
+          ...item,
+          status: 'pending',
+          retryCount: item.retryCount + 1,
+        });
       }
-    } catch {
-      remaining.push({
-        ...item,
-        status: 'pending',
-        retryCount: item.retryCount + 1,
-      });
     }
-  }
 
-  setViolatorsQueue(remaining);
-  if (syncedCount > 0) {
-    broadcastViolatorsChange('sync', null, supabase);
-  }
-  return syncedCount;
+    setViolatorsQueue(remaining);
+    if (syncedCount > 0) {
+      broadcastViolatorsChange('sync', null, supabase);
+    }
+    return syncedCount;
+  })().finally(() => {
+    activeViolatorsSyncPromise = null;
+  });
+
+  return activeViolatorsSyncPromise;
 }
 
 registerViolatorsSyncRunner(syncViolatorsQueue);
 
 /**
  * Fetch all violations from Supabase (checking native table first, then carrier profiles in user_profiles directory)
- * Automatically syncs any offline queued or local unseeded records so both Student Assistant and Librarian see identical data.
+ * Merges any queued offline mutations cleanly without re-emitting self-triggering storage events.
  */
 export async function fetchViolations(supabase?: SupabaseClient | null): Promise<LibraryViolationRecord[]> {
   const cached = getViolationsFromStorage();
@@ -650,9 +703,6 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
       .filter((r) => !deletedIds.has(r.id.toLowerCase()) && (!r.carrierId || !deletedIds.has(r.carrierId.toLowerCase())))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
-
-  // First flush any offline-queued violation creates/updates/deletes so server state is up-to-date
-  await syncViolatorsQueue(supabase);
 
   const recordsMap = new Map<string, LibraryViolationRecord>();
   const updatesList: { id: string; updates: Partial<LibraryViolationRecord>; updated_at: string }[] = [];
@@ -734,28 +784,33 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
     console.warn('[ViolatorsLogbook] Carrier directory query warning:', err);
   }
 
-  // 3. Retain any still-pending offline items and auto-heal unseeded local records
-  const currentCached = getViolationsFromStorage();
-  const unseededLocal = currentCached.filter(
-    (r) => !deletedIds.has(r.id.toLowerCase()) && !recordsMap.has(r.id)
-  );
-
-  if (unseededLocal.length > 0) {
-    unseededLocal.forEach((rec) => {
-      recordsMap.set(rec.id, rec);
-      enqueueViolationCreate(rec);
-    });
-    if (isBrowserOnline()) {
-      void syncViolatorsQueue(supabase);
+  // 3. Apply any pending offline queue items cleanly on top of fetched server data (without mutating queue)
+  const pendingQueue = getViolatorsQueue().sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+  for (const item of pendingQueue) {
+    if (item.action === 'create' && item.record) {
+      if (!deletedIds.has(item.record.id.toLowerCase()) && !recordsMap.has(item.record.id)) {
+        recordsMap.set(item.record.id, item.record);
+      }
+    } else if (item.action === 'update' && item.updates) {
+      const target = recordsMap.get(item.violationId);
+      if (target) {
+        recordsMap.set(item.violationId, {
+          ...target,
+          ...item.updates,
+          updated_at: item.updatedAt,
+        });
+      }
+    } else if (item.action === 'delete') {
+      recordsMap.delete(item.violationId);
     }
   }
 
-  // 4. Final filter & sort
+  // 4. Final filter & sort (pass broadcastLocal = false so read never re-triggers subscribeToViolations loop)
   const result = Array.from(recordsMap.values())
     .filter((r) => !deletedIds.has(r.id.toLowerCase()) && (!r.carrierId || !deletedIds.has(r.carrierId.toLowerCase())))
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-  saveViolationsToStorage(result);
+  saveViolationsToStorage(result, false);
   return result;
 }
 
