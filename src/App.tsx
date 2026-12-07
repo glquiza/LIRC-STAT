@@ -6,6 +6,7 @@ import { LoginPage } from './components/LoginPage';
 import { StudentAssistantPortal } from './components/StudentAssistantPortal';
 import { LibrarianDashboard } from './components/LibrarianDashboard';
 import { parseStaffAccount } from './utils/invitationWorkflow';
+import { getStoredStationDutySessions, untrackStationDuty } from './utils/stationDutyTracking';
 
 export const LOGGED_OUT_STORAGE_KEY = 'lirc_system_logged_out';
 export const CACHED_PROFILE_KEY = 'lirc_cached_user_profile';
@@ -430,6 +431,19 @@ export const App: React.FC = () => {
         try {
           if (profile.role === 'student_assistant') {
             await supabase.rpc('exit_monitoring_session', { p_session_id: null });
+            const activeStations = getStoredStationDutySessions().filter(
+              (s) => s.userId === profile.id
+            );
+            for (const st of activeStations) {
+              await untrackStationDuty(
+                supabase,
+                profile.id,
+                st.areaId,
+                profile.full_name,
+                profile.staff_code,
+                st.areaName
+              );
+            }
           }
         } catch {
           // ignore

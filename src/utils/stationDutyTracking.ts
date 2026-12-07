@@ -40,9 +40,8 @@ export function storeStationDutySession(session: StationDutyPresence) {
   if (typeof window === 'undefined') return;
   try {
     const current = getStoredStationDutySessions();
-    const filtered = current.filter(
-      (s) => s.userId !== session.userId && s.areaId !== session.areaId
-    );
+    // Each student assistant can only actively monitor one station at a time
+    const filtered = current.filter((s) => s.userId !== session.userId);
     filtered.push(session);
     localStorage.setItem(STATION_DUTY_STORAGE_KEY, JSON.stringify(filtered));
   } catch {
@@ -86,6 +85,8 @@ export function broadcastStationDutyLocal(
 }
 
 let activePresenceChannel: RealtimeChannel | null = null;
+let latestTrackedSession: StationDutyPresence | null = null;
+let hasRequestListenerBound = false;
 
 /**
  * Activates real-time presence tracking when a student assistant enters a service duty station.
@@ -94,40 +95,61 @@ export async function trackStationDuty(
   supabase: SupabaseClient,
   session: StationDutyPresence
 ) {
+  latestTrackedSession = session;
   storeStationDutySession(session);
   broadcastStationDutyLocal('ENTER', session);
 
   try {
-    if (!activePresenceChannel) {
+    const state = (activePresenceChannel as any)?.state;
+    if (!activePresenceChannel || state === 'closed' || state === 'errored') {
+      hasRequestListenerBound = false;
       activePresenceChannel = supabase.channel(STATION_DUTY_PRESENCE_CHANNEL, {
         config: { presence: { key: session.userId } },
       });
     }
 
+    if (!hasRequestListenerBound) {
+      hasRequestListenerBound = true;
+      activePresenceChannel.on('broadcast', { event: 'request_active_stations' }, () => {
+        if (latestTrackedSession && activePresenceChannel) {
+          void activePresenceChannel.track({ ...latestTrackedSession });
+          void activePresenceChannel.send({
+            type: 'broadcast',
+            event: 'station_change',
+            payload: { action: 'ENTER', session: latestTrackedSession },
+          });
+        }
+      });
+    }
+
     if (activePresenceChannel.state !== 'joined') {
       await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 4000);
         activePresenceChannel!.subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
+          if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            clearTimeout(timeout);
             resolve();
           }
         });
       });
     }
 
-    await activePresenceChannel.track({
-      userId: session.userId,
-      userName: session.userName,
-      staffCode: session.staffCode,
-      areaId: session.areaId,
-      areaName: session.areaName,
-      startedAt: session.startedAt,
-    });
+    if (activePresenceChannel.state === 'joined') {
+      await activePresenceChannel.track({
+        userId: session.userId,
+        userName: session.userName,
+        staffCode: session.staffCode,
+        areaId: session.areaId,
+        areaName: session.areaName,
+        startedAt: session.startedAt,
+      });
 
-    await activePresenceChannel.send({
-      type: 'broadcast',
-      event: 'station_change',
-      payload: { action: 'ENTER', session },
-    });
+      await activePresenceChannel.send({
+        type: 'broadcast',
+        event: 'station_change',
+        payload: { action: 'ENTER', session },
+      });
+    }
   } catch (err) {
     console.warn('Could not track station duty on Supabase presence:', err);
   }
@@ -144,6 +166,9 @@ export async function untrackStationDuty(
   staffCode: string,
   areaName: string
 ) {
+  if (latestTrackedSession?.userId === userId) {
+    latestTrackedSession = null;
+  }
   removeStoredStationDutySession(userId, areaId);
   const exitSession: StationDutyPresence = {
     userId,
@@ -156,6 +181,21 @@ export async function untrackStationDuty(
   broadcastStationDutyLocal('LEAVE', exitSession);
 
   try {
+    if (!activePresenceChannel) {
+      activePresenceChannel = supabase.channel(STATION_DUTY_PRESENCE_CHANNEL, {
+        config: { presence: { key: userId } },
+      });
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 3000);
+        activePresenceChannel!.subscribe((status) => {
+          if (status === 'SUBSCRIBED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            clearTimeout(timeout);
+            resolve();
+          }
+        });
+      });
+    }
+
     if (activePresenceChannel) {
       await activePresenceChannel.untrack();
       await activePresenceChannel.send({
@@ -171,8 +211,8 @@ export async function untrackStationDuty(
 
 /**
  * Subscribes to station duty changes across:
- * 1. Supabase Realtime Presence (cross-device sync across entire library network)
- * 2. Supabase Realtime Broadcast (instant server-pushed events)
+ * 1. Supabase Realtime Presence on STATION_DUTY_PRESENCE_CHANNEL (cross-device sync)
+ * 2. Supabase Realtime Broadcast ('station_change' + 'request_active_stations' handshake)
  * 3. Browser BroadcastChannel (instant < 5ms sync across tabs)
  * 4. Browser StorageEvent (local cache sync)
  */
@@ -186,13 +226,13 @@ export function subscribeToStationDuty(
     if (!isMounted) return;
     const combinedMap = new Map<string, StationDutyPresence>();
 
-    // 1. Load stored sessions
+    // 1. Load stored local sessions (same-browser instant continuity)
     const stored = getStoredStationDutySessions();
     stored.forEach((s) => {
       combinedMap.set(`${s.userId}|${s.areaId}`, s);
     });
 
-    // 2. Load presence state if provided
+    // 2. Load live Supabase Realtime Presence state from STATION_DUTY_PRESENCE_CHANNEL
     if (presenceMap) {
       Object.values(presenceMap).forEach((entries) => {
         if (Array.isArray(entries)) {
@@ -218,19 +258,47 @@ export function subscribeToStationDuty(
   // Initial notify from stored cache
   consolidateAndNotify();
 
-  // 1. Supabase Realtime presence & broadcast channel
-  const presenceChannel = supabase.channel(
-    `station-sync-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    {
-      config: { presence: { key: 'viewer' } },
-    }
-  );
+  // 1. Subscribe to the SAME shared Supabase Realtime Presence & Broadcast channel
+  const presenceChannel = supabase.channel(STATION_DUTY_PRESENCE_CHANNEL, {
+    config: { presence: { key: `viewer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` } },
+  });
 
   presenceChannel
     .on('presence', { event: 'sync' }, () => {
       if (!isMounted) return;
-      const state = presenceChannel.presenceState();
-      consolidateAndNotify(state);
+      consolidateAndNotify(presenceChannel.presenceState());
+    })
+    .on('presence', { event: 'join' }, ({ newPresences }) => {
+      if (!isMounted) return;
+      if (Array.isArray(newPresences)) {
+        newPresences.forEach((item: any) => {
+          if (item && item.userId && typeof item.areaId === 'number') {
+            storeStationDutySession({
+              userId: item.userId,
+              userName: item.userName || 'Student Assistant',
+              staffCode: item.staffCode || '',
+              areaId: item.areaId,
+              areaName: item.areaName || 'Service Station',
+              startedAt: item.startedAt || new Date().toISOString(),
+            });
+          }
+        });
+      }
+      consolidateAndNotify(presenceChannel.presenceState());
+    })
+    .on('presence', { event: 'leave' }, ({ leftPresences }) => {
+      if (!isMounted) return;
+      if (Array.isArray(leftPresences)) {
+        leftPresences.forEach((item: any) => {
+          if (item && item.userId) {
+            removeStoredStationDutySession(
+              item.userId,
+              typeof item.areaId === 'number' ? item.areaId : undefined
+            );
+          }
+        });
+      }
+      consolidateAndNotify(presenceChannel.presenceState());
     })
     .on('broadcast', { event: 'station_change' }, (event) => {
       if (!isMounted) return;
@@ -244,7 +312,31 @@ export function subscribeToStationDuty(
         consolidateAndNotify(presenceChannel.presenceState());
       }
     })
-    .subscribe();
+    .subscribe((status) => {
+      if (!isMounted) return;
+      if (status === 'SUBSCRIBED') {
+        consolidateAndNotify(presenceChannel.presenceState());
+        // Ask any active Student Assistants on the network to re-announce immediately
+        void presenceChannel.send({
+          type: 'broadcast',
+          event: 'request_active_stations',
+          payload: { ts: Date.now() },
+        });
+      }
+    });
+
+  // Periodic re-sync & handshake every 25s in case an SA joined after a brief disconnect
+  const resyncTimer = setInterval(() => {
+    if (!isMounted) return;
+    consolidateAndNotify(presenceChannel.presenceState());
+    if (presenceChannel.state === 'joined') {
+      void presenceChannel.send({
+        type: 'broadcast',
+        event: 'request_active_stations',
+        payload: { ts: Date.now() },
+      });
+    }
+  }, 25000);
 
   // 2. Cross-tab BroadcastChannel
   let bc: BroadcastChannel | null = null;
@@ -277,12 +369,24 @@ export function subscribeToStationDuty(
   // 4. Focus event listener
   const handleFocus = () => {
     consolidateAndNotify(presenceChannel.presenceState());
+    if (presenceChannel.state === 'joined') {
+      void presenceChannel.send({
+        type: 'broadcast',
+        event: 'request_active_stations',
+        payload: { ts: Date.now() },
+      });
+    }
   };
   window.addEventListener('focus', handleFocus);
 
   return () => {
     isMounted = false;
-    supabase.removeChannel(presenceChannel);
+    clearInterval(resyncTimer);
+    if (activePresenceChannel === presenceChannel) {
+      activePresenceChannel = null;
+      hasRequestListenerBound = false;
+    }
+    void supabase.removeChannel(presenceChannel);
     bc?.close();
     window.removeEventListener('storage', handleStorage);
     window.removeEventListener('focus', handleFocus);

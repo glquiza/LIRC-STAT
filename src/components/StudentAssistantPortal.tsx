@@ -575,21 +575,28 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     }
   });
 
-  // Re-track station duty on initial mount/reload if active
+  // Re-track station duty on initial mount/reload and on network reconnect if active
   useEffect(() => {
-    if (activeStationDutyAreaId !== null && !myActiveSession) {
-      const station = assignableDutyAreas.find((a) => a.id === activeStationDutyAreaId);
-      if (station) {
-        trackStationDuty(supabase, {
-          userId: profile.id,
-          userName: profile.full_name,
-          staffCode: profile.staff_code,
-          areaId: station.id,
-          areaName: station.name,
-          startedAt: new Date().toISOString(),
-        });
-      }
-    }
+    if (activeStationDutyAreaId === null || myActiveSession) return;
+    const station = assignableDutyAreas.find((a) => a.id === activeStationDutyAreaId);
+    if (!station) return;
+
+    const pushPresence = () => {
+      void trackStationDuty(supabase, {
+        userId: profile.id,
+        userName: profile.full_name,
+        staffCode: profile.staff_code,
+        areaId: station.id,
+        areaName: station.name,
+        startedAt: new Date().toISOString(),
+      });
+    };
+
+    pushPresence();
+    window.addEventListener('online', pushPresence);
+    return () => {
+      window.removeEventListener('online', pushPresence);
+    };
   }, [activeStationDutyAreaId, myActiveSession, assignableDutyAreas, profile.id, profile.full_name, profile.staff_code]);
 
   const markShiftEntered = useCallback(
