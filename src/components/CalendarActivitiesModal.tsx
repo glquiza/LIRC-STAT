@@ -41,7 +41,6 @@ import {
   getTemporaryHourClosuresFromCache,
   isDayOfWeekClosed,
   isSundayDate,
-  OPERATING_WEEKDAYS,
   persistCalendarActivity,
   removeCalendarActivity,
   subscribeToCalendarChanges,
@@ -794,50 +793,6 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         )}
 
         {/* =====================================================================
-            WEEKLY OPERATING SCHEDULE STATUS (Configured in Advanced Settings)
-        ===================================================================== */}
-        {closedDays.length > 0 && (
-          <div className="px-4 sm:px-6 py-2 border-b border-[#E6D7C3] dark:border-[#383028] bg-[#FDF8F8] dark:bg-[#1E1414] flex flex-wrap items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#A83232] animate-pulse shrink-0" />
-              <span className="font-heading font-bold text-[#A83232] dark:text-[#F5A3A3]">
-                Weekly Day Closures Active ({closedDays.length}):
-              </span>
-              <span className="text-[#6E665E] dark:text-[#A6998C]">
-                {closedDays.map((d) => OPERATING_WEEKDAYS.find((w) => w.dayOfWeek === d)?.name || `Day ${d}`).join(', ')} (Data excluded from statistics)
-              </span>
-            </div>
-            <span className="text-[11px] text-[#A83232] dark:text-[#F5A3A3] font-medium hidden sm:inline">
-              Managed in Advanced Settings
-            </span>
-          </div>
-        )}
-
-        {activeHourClosures.length > 0 && (
-          <div className="px-4 sm:px-6 py-2 border-b border-[#E6D7C3] dark:border-[#383028] bg-[#FFFBF2] dark:bg-[#231B0E] flex flex-wrap items-center justify-between gap-2.5 text-xs">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-2 h-2 rounded-full bg-[#D99B26] animate-pulse shrink-0" />
-              <span className="font-heading font-bold text-[#9A6304] dark:text-[#F5D075]">
-                Temporary Hour Closures Active ({activeHourClosures.length}):
-              </span>
-              <span className="text-[#6E665E] dark:text-[#A6998C]">
-                {activeHourClosures
-                  .map(
-                    (c) =>
-                      `Every ${c.dayName || DAY_OF_WEEK_NAMES[c.dayOfWeek]} (${formatHourClosureRange(c)})${
-                        c.reason ? ` — ${c.reason}` : ''
-                      }`
-                  )
-                  .join(' • ')}
-              </span>
-            </div>
-            <span className="text-[11px] text-[#9A6304] dark:text-[#F5D075] font-medium hidden sm:inline">
-              Managed in Advanced Settings
-            </span>
-          </div>
-        )}
-
-        {/* =====================================================================
             CALENDAR BODY: HUGE GRID (LEFT) + DAY INSPECTOR / EDITOR (RIGHT)
         ===================================================================== */}
         <div className="flex-1 overflow-hidden flex flex-col lg:flex-row">
@@ -1513,75 +1468,6 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                 AGENDA / LIST VIEW (Search, Filter, Table of All Activities)
             =================================================================== */
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-              {/* RECURRING DAY CLOSURES ACTIVE BANNER */}
-              {closedDays.length > 0 && (
-                <div className="p-3.5 rounded-2xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] dark:border-[#5C2424] flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <ShieldAlert className="w-5 h-5 text-[#A83232] dark:text-[#F5A3A3] shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-[#A83232] dark:text-[#F5A3A3]">
-                        Recurring Day Closures Active ({closedDays.length}): {closedDays.map((d) => DAY_OF_WEEK_NAMES[d]).join(', ')}
-                      </div>
-                      <div className="text-[11px] text-[#6E665E] dark:text-[#A6998C]">
-                        All attendance data recorded on these days of the week is automatically excluded from statistical reports.
-                      </div>
-                    </div>
-                  </div>
-                  {isLibrarian && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {closedDays.map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => handleToggleWeekdayClosure(d, false)}
-                          disabled={togglingDay !== null}
-                          className="px-2.5 py-1 rounded-lg bg-[#2E5A44] hover:bg-[#244736] text-white text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer shadow-2xs disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-3 h-3" />
-                          Reopen {OPERATING_WEEKDAYS.find((w) => w.dayOfWeek === d)?.name || `Day ${d}`}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* RECURRING TEMPORARY HOUR CLOSURES ACTIVE BANNER */}
-              {activeHourClosures.length > 0 && (
-                <div className="p-3.5 rounded-2xl bg-[#FFFBF2] dark:bg-[#231B0E] border border-[#E7B84B]/50 dark:border-[#5C4518] flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <Clock className="w-5 h-5 text-[#9A6304] dark:text-[#F5D075] shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <div className="text-xs font-bold text-[#9A6304] dark:text-[#F5D075]">
-                        Temporary Hour Closures Active ({activeHourClosures.length})
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {activeHourClosures.map((hc) => (
-                          <span
-                            key={hc.id}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FEF9EC] dark:bg-[#2C2210] border border-[#E7B84B]/40 text-[11px] font-semibold text-[#7D5B06] dark:text-[#F5D075]"
-                          >
-                            <span>Every {hc.dayName || DAY_OF_WEEK_NAMES[hc.dayOfWeek]}</span>
-                            <span>•</span>
-                            <span>{formatHourClosureRange(hc)}</span>
-                            {hc.reason && (
-                              <>
-                                <span>•</span>
-                                <span>{hc.reason}</span>
-                              </>
-                            )}
-                            {hc.effectiveDate && (
-                              <span className="text-[10px] opacity-80">
-                                (from {formatShortDate(hc.effectiveDate)})
-                              </span>
-                            )}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
