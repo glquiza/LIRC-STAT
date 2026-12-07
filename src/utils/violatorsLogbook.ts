@@ -558,12 +558,13 @@ export async function syncViolatorsQueue(
             if (updates.completed_at !== undefined) dbPayload.completed_at = updates.completed_at;
             if (updates.notes !== undefined) dbPayload.notes = updates.notes;
 
-            const { error: updErr } = await supabase
+            const { data: updData, error: updErr } = await supabase
               .from('library_violations')
               .update(dbPayload)
-              .eq('id', item.violationId);
-            if (!updErr) nativeOk = true;
-            else if (isNetworkError(updErr)) nativeNetworkFail = true;
+              .eq('id', item.violationId)
+              .select('id');
+            if (!updErr && Array.isArray(updData) && updData.length > 0) nativeOk = true;
+            else if (updErr && isNetworkError(updErr)) nativeNetworkFail = true;
           } catch (err) {
             if (isNetworkError(err)) nativeNetworkFail = true;
           }
@@ -794,6 +795,12 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
     const { data, error } = nativeOutcome.value;
     if (!error && Array.isArray(data) && data.length > 0) {
       data.forEach((d: any) => {
+        const duration = Number(d.timer_duration_seconds) > 0 ? Number(d.timer_duration_seconds) : DEFAULT_TIMER_DURATION_SECONDS;
+        const parsedRemaining =
+          d.remaining_seconds !== null && d.remaining_seconds !== undefined && !Number.isNaN(Number(d.remaining_seconds))
+            ? Number(d.remaining_seconds)
+            : duration;
+        const timerStatus = (d.timer_status as TimerStatus) || 'stopped';
         const item: LibraryViolationRecord = {
           id: String(d.id),
           violator_name: d.violator_name || '',
@@ -803,9 +810,9 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
           recorded_by_id: d.recorded_by_id || null,
           recorded_by_name: d.recorded_by_name || '',
           recorded_by_staff_code: d.recorded_by_staff_code || '',
-          timer_duration_seconds: Number(d.timer_duration_seconds) || DEFAULT_TIMER_DURATION_SECONDS,
-          remaining_seconds: Number(d.remaining_seconds) ?? DEFAULT_TIMER_DURATION_SECONDS,
-          timer_status: (d.timer_status as TimerStatus) || 'stopped',
+          timer_duration_seconds: duration,
+          remaining_seconds: timerStatus === 'stopped' && parsedRemaining <= 0 ? duration : parsedRemaining,
+          timer_status: timerStatus,
           timer_started_at: d.timer_started_at || null,
           completed_at: d.completed_at || null,
           notes: d.notes || '',
@@ -851,7 +858,7 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
       updatesList.sort((a, b) => new Date(a.updated_at).getTime() - new Date(b.updated_at).getTime());
       for (const upd of updatesList) {
         const target = recordsMap.get(upd.id);
-        if (target) {
+        if (target && new Date(upd.updated_at).getTime() >= new Date(target.updated_at).getTime()) {
           recordsMap.set(upd.id, {
             ...target,
             ...upd.updates,
@@ -941,20 +948,25 @@ export async function createViolation(
 export async function updateViolationTimer(
   id: string,
   updates: Partial<LibraryViolationRecord>,
-  supabase?: SupabaseClient | null
+  supabase?: SupabaseClient | null,
+  fallbackRecord?: LibraryViolationRecord
 ): Promise<LibraryViolationRecord | null> {
   const current = getViolationsFromStorage();
   const index = current.findIndex((r) => r.id === id);
-  if (index === -1) return null;
+  const target = index !== -1 ? current[index] : fallbackRecord;
+  if (!target) return null;
 
-  const target = current[index];
   const updatedRecord: LibraryViolationRecord = {
     ...target,
     ...updates,
     updated_at: new Date().toISOString(),
   };
 
-  current[index] = updatedRecord;
+  if (index !== -1) {
+    current[index] = updatedRecord;
+  } else {
+    current.unshift(updatedRecord);
+  }
   saveViolationsToStorage(current, false);
   enqueueViolationUpdate(id, updates, updatedRecord.updated_at);
 

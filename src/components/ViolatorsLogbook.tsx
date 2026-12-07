@@ -205,7 +205,8 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                 completed_at: new Date().toISOString(),
                 timer_started_at: null,
               },
-              supabase
+              supabase,
+              record
             ).then(() => {
               setRecords(getCachedViolationsImmediate());
             });
@@ -229,30 +230,34 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
   // Handle Play
   const handlePlayTimer = async (record: LibraryViolationRecord) => {
     try {
+      completingIdsRef.current.delete(record.id);
       const currentRemaining = calculateEffectiveRemainingSeconds(record);
-      if (currentRemaining <= 0) {
-        // If already at 0, complete it
-        await updateViolationTimer(
-          record.id,
-          {
-            timer_status: 'completed',
-            remaining_seconds: 0,
-            completed_at: new Date().toISOString(),
-            timer_started_at: null,
-          },
-          supabase
-        );
-      } else {
-        await updateViolationTimer(
-          record.id,
-          {
-            timer_status: 'running',
-            remaining_seconds: currentRemaining,
-            timer_started_at: new Date().toISOString(),
-          },
-          supabase
-        );
-      }
+      const startSeconds =
+        record.timer_status === 'stopped' && currentRemaining <= 0
+          ? record.timer_duration_seconds || DEFAULT_TIMER_DURATION_SECONDS
+          : currentRemaining;
+
+      const updates: Partial<LibraryViolationRecord> =
+        startSeconds <= 0
+          ? {
+              timer_status: 'completed',
+              remaining_seconds: 0,
+              completed_at: new Date().toISOString(),
+              timer_started_at: null,
+            }
+          : {
+              timer_status: 'running',
+              remaining_seconds: startSeconds,
+              timer_started_at: new Date().toISOString(),
+              completed_at: null,
+            };
+
+      const nowIso = new Date().toISOString();
+      setRecords((prev) =>
+        prev.map((r) => (r.id === record.id ? { ...r, ...updates, updated_at: nowIso } : r))
+      );
+
+      await updateViolationTimer(record.id, updates, supabase, record);
       setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Play timer error:', err);
@@ -263,15 +268,16 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
   const handlePauseTimer = async (record: LibraryViolationRecord) => {
     try {
       const remaining = calculateEffectiveRemainingSeconds(record);
-      await updateViolationTimer(
-        record.id,
-        {
-          timer_status: 'paused',
-          remaining_seconds: remaining,
-          timer_started_at: null,
-        },
-        supabase
+      const updates: Partial<LibraryViolationRecord> = {
+        timer_status: 'paused',
+        remaining_seconds: remaining,
+        timer_started_at: null,
+      };
+      const nowIso = new Date().toISOString();
+      setRecords((prev) =>
+        prev.map((r) => (r.id === record.id ? { ...r, ...updates, updated_at: nowIso } : r))
       );
+      await updateViolationTimer(record.id, updates, supabase, record);
       setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Pause timer error:', err);
@@ -289,17 +295,18 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
 
     try {
       completingIdsRef.current.delete(record.id);
-      await updateViolationTimer(
-        record.id,
-        {
-          timer_duration_seconds: newDurationSeconds,
-          remaining_seconds: newDurationSeconds,
-          timer_status: 'stopped',
-          timer_started_at: null,
-          completed_at: null,
-        },
-        supabase
+      const updates: Partial<LibraryViolationRecord> = {
+        timer_duration_seconds: newDurationSeconds,
+        remaining_seconds: newDurationSeconds,
+        timer_status: 'stopped',
+        timer_started_at: null,
+        completed_at: null,
+      };
+      const nowIso = new Date().toISOString();
+      setRecords((prev) =>
+        prev.map((r) => (r.id === record.id ? { ...r, ...updates, updated_at: nowIso } : r))
       );
+      await updateViolationTimer(record.id, updates, supabase, record);
       setEditingDurationId(null);
       setEditingDurationMinutes('');
       setRecords(getCachedViolationsImmediate());
