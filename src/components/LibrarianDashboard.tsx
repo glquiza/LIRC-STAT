@@ -60,6 +60,7 @@ import {
   getExpectedSlotsForDate,
   getLiteraryAreaColor,
   getMonthDateRange,
+  getPastDatePHT,
   getRecordFacultyCount,
   getTodayPHT,
   MONTH_NAMES,
@@ -344,11 +345,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   const [reportSingleDate, setReportSingleDate] = useState<string>(initialToday);
   const [reportYear, setReportYear] = useState<number>(initYear || 2026);
   const [reportMonth, setReportMonth] = useState<number>(initMonth || 11);
-  const [reportRangeStart, setReportRangeStart] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 13);
-    return d.toISOString().slice(0, 10);
-  });
+  const [reportRangeStart, setReportRangeStart] = useState<string>(() => getPastDatePHT(13));
   const [reportRangeEnd, setReportRangeEnd] = useState<string>(initialToday);
 
   const [generatedReport, setGeneratedReport] = useState<ComputedStatisticalReport | null>(null);
@@ -397,9 +394,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
   const fetchOverviewData = useCallback(async () => {
     setLoadingDaily(true);
-    const ninetyDaysAgo = new Date();
-    ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-    const histStart = ninetyDaysAgo.toISOString().slice(0, 10);
+    const histStart = getPastDatePHT(90);
 
     const [dayRes, sessRes, histRes, staffRes, calList, closedList, hoursList] = await Promise.all([
       supabase
@@ -472,6 +467,10 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
       startDate?: string;
       endDate?: string;
       persistLog?: boolean;
+      calendarActivitiesOverride?: CalendarActivity[];
+      closedDaysOverride?: number[];
+      hourClosuresOverride?: TemporaryHourClosure[];
+      timeSlotsOverride?: TimeSlotDefinition[];
     }) => {
       if (sortedAreas.length === 0) return;
       const mode = opts?.mode || reportMode;
@@ -520,10 +519,10 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         todayDate,
         currentSlot: serverClock?.detected_slot || null,
         isOperatingHours: liveIsOperatingHours,
-        calendarActivities,
-        closedDaysOfWeek,
-        hourClosures: temporaryHourClosures,
-        timeSlots,
+        calendarActivities: opts?.calendarActivitiesOverride ?? calendarActivities,
+        closedDaysOfWeek: opts?.closedDaysOverride ?? closedDaysOfWeek,
+        hourClosures: opts?.hourClosuresOverride ?? temporaryHourClosures,
+        timeSlots: opts?.timeSlotsOverride ?? timeSlots,
       });
 
       setGeneratedReport(computed);
@@ -2288,6 +2287,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           isOperatingHours={liveIsOperatingHours}
           calendarActivities={calendarActivities}
           closedDaysOfWeek={closedDaysOfWeek}
+          temporaryHourClosures={temporaryHourClosures}
           onNotify={showToast}
           onDataMutated={() => {
             fetchOverviewData();
@@ -2340,19 +2340,19 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           closedDaysOfWeek={closedDaysOfWeek}
           onClosedDaysUpdated={(updatedDays) => {
             setClosedDaysOfWeek(updatedDays);
-            handleGenerateReport({ persistLog: false });
+            handleGenerateReport({ persistLog: false, closedDaysOverride: updatedDays });
           }}
           onNotify={showToast}
           timeSlots={timeSlots}
           onTimeSlotsUpdated={(freshSlots) => {
             setTimeSlots(freshSlots);
             fetchOverviewData();
-            handleGenerateReport({ persistLog: false });
+            handleGenerateReport({ persistLog: false, timeSlotsOverride: freshSlots });
           }}
           temporaryHourClosures={temporaryHourClosures}
           onTemporaryHourClosuresUpdated={(updatedHours) => {
             setTemporaryHourClosures(updatedHours);
-            handleGenerateReport({ persistLog: false });
+            handleGenerateReport({ persistLog: false, hourClosuresOverride: updatedHours });
           }}
           institutionalSettings={institutionalSettings}
           onInstitutionalSettingsUpdated={(nextSettings) => {
@@ -2475,17 +2475,17 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         activities={calendarActivities}
         onActivitiesUpdated={(updated) => {
           setCalendarActivities(updated);
-          handleGenerateReport({ persistLog: false });
+          handleGenerateReport({ persistLog: false, calendarActivitiesOverride: updated });
         }}
         closedDaysOfWeek={closedDaysOfWeek}
         onClosedDaysUpdated={(updatedDays) => {
           setClosedDaysOfWeek(updatedDays);
-          handleGenerateReport({ persistLog: false });
+          handleGenerateReport({ persistLog: false, closedDaysOverride: updatedDays });
         }}
         temporaryHourClosures={temporaryHourClosures}
         onTemporaryHourClosuresUpdated={(updatedHours) => {
           setTemporaryHourClosures(updatedHours);
-          handleGenerateReport({ persistLog: false });
+          handleGenerateReport({ persistLog: false, hourClosuresOverride: updatedHours });
         }}
         onNotify={showToast}
         todayDate={todayDate}

@@ -7,6 +7,10 @@ import { StudentAssistantPortal } from './components/StudentAssistantPortal';
 import { LibrarianDashboard } from './components/LibrarianDashboard';
 import { parseStaffAccount } from './utils/invitationWorkflow';
 import { getStoredStationDutySessions, untrackStationDuty } from './utils/stationDutyTracking';
+import {
+  getStoredAreaMonitoringSessions,
+  untrackAreaMonitoring,
+} from './utils/monitoringSessionSync';
 
 export const LOGGED_OUT_STORAGE_KEY = 'lirc_system_logged_out';
 export const CACHED_PROFILE_KEY = 'lirc_cached_user_profile';
@@ -127,12 +131,12 @@ function getCachedAreas(): LibraryArea[] {
 /**
  * Executes a promise with a maximum timeout to prevent slow network hanging.
  */
-function withTimeout<T>(promise: Promise<T>, timeoutMs = 2500, fallbackValue: T): Promise<T> {
+function withTimeout<T>(promise: PromiseLike<T>, timeoutMs = 2500, fallbackValue: T): Promise<T> {
   let timer: any;
   const timeoutPromise = new Promise<T>((resolve) => {
     timer = setTimeout(() => resolve(fallbackValue), timeoutMs);
   });
-  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
 export const App: React.FC = () => {
@@ -160,7 +164,7 @@ export const App: React.FC = () => {
 
   const loadAreas = useCallback(async () => {
     try {
-      const { data } = await withTimeout(
+      const { data } = await withTimeout<{ data: LibraryArea[] | null }>(
         supabase
           .from('library_areas')
           .select('*')
@@ -271,7 +275,7 @@ export const App: React.FC = () => {
       }
 
       try {
-        const { data: profileData } = await withTimeout(
+        const { data: profileData } = await withTimeout<{ data: UserProfile | null }>(
           supabase.from('user_profiles').select('*').eq('id', userId).maybeSingle(),
           2500,
           { data: null }
@@ -347,7 +351,7 @@ export const App: React.FC = () => {
         const sessionRes = await withTimeout(
           supabase.auth.getSession(),
           2000,
-          { data: { session: null } }
+          { data: { session: null }, error: null }
         );
 
         if (!mounted) return;
@@ -431,6 +435,19 @@ export const App: React.FC = () => {
         try {
           if (profile.role === 'student_assistant') {
             await supabase.rpc('exit_monitoring_session', { p_session_id: null });
+            const activeAreaSessions = getStoredAreaMonitoringSessions().filter(
+              (s) => s.user_id === profile.id
+            );
+            for (const ms of activeAreaSessions) {
+              await untrackAreaMonitoring(
+                supabase,
+                profile.id,
+                ms.area_id,
+                profile.full_name,
+                profile.staff_code,
+                ms.area_name
+              );
+            }
             const activeStations = getStoredStationDutySessions().filter(
               (s) => s.userId === profile.id
             );
@@ -487,6 +504,7 @@ export const App: React.FC = () => {
                 k.includes('auth-token') ||
                 k.includes('supabase') ||
                 k.startsWith('lirc_active_station_') ||
+                k === 'lirc_active_area_monitoring_sessions' ||
                 k === CACHED_PROFILE_KEY)
             ) {
               keysToRemove.push(k);

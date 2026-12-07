@@ -1,5 +1,5 @@
 // LIRC MANAGEMENT SYSTEM Service Worker for Offline App Shell & Static Asset Caching
-const CACHE_NAME = 'lirc-management-system-v3';
+const CACHE_NAME = 'lirc-management-system-v4';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',

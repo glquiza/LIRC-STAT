@@ -944,9 +944,10 @@ export async function syncAllOfflineQueues(supabase: SupabaseClient): Promise<Sy
     emitOfflineSyncUpdate();
 
     try {
-      // 1. Flush queued session exits
+      // 1. Flush queued session exits (preserving any added mid-flight)
       const exits = getQueuedSessionExits();
       if (exits.length > 0) {
+        const processedExitIds = new Set(exits.map((e) => `${e.userId}|${e.sessionId}`));
         const remainingExits: QueuedSessionExit[] = [];
         for (const ex of exits) {
           try {
@@ -962,15 +963,23 @@ export async function syncAllOfflineQueues(supabase: SupabaseClient): Promise<Sy
             remainingExits.push(ex);
           }
         }
-        writeJson(OFFLINE_SESSION_EXITS_KEY, remainingExits);
+        const latestExits = getQueuedSessionExits();
+        const addedExitsMidFlight = latestExits.filter(
+          (e) => !processedExitIds.has(`${e.userId}|${e.sessionId}`)
+        );
+        writeJson(OFFLINE_SESSION_EXITS_KEY, [...remainingExits, ...addedExitsMidFlight]);
       }
 
-      // 2. Flush queued occupancy creates first, then updates (strict chronological order)
+      // 2. Flush queued occupancy creates first, then updates (strict chronological order, race-safe)
       const occQueue = getOccupancyQueue().sort((a, b) =>
         a.queuedAt.localeCompare(b.queuedAt)
       );
 
       if (occQueue.length > 0) {
+        const processedOccVersions = new Map<string, string>();
+        occQueue.forEach((item) =>
+          processedOccVersions.set(item.clientId, item.record.updated_at || item.queuedAt)
+        );
         const nextQueue: QueuedOccupancyMutation[] = [];
 
         for (const item of occQueue) {
@@ -1036,7 +1045,18 @@ export async function syncAllOfflineQueues(supabase: SupabaseClient): Promise<Sy
           }
         }
 
-        writeJson(OFFLINE_OCCUPANCY_QUEUE_KEY, nextQueue);
+        const latestOccQueue = getOccupancyQueue();
+        const addedOccMidFlight = latestOccQueue.filter((item) => {
+          const seenVersion = processedOccVersions.get(item.clientId);
+          if (seenVersion === undefined) {
+            return !nextQueue.some((nq) => nq.clientId === item.clientId);
+          }
+          return (item.record.updated_at || item.queuedAt) !== seenVersion;
+        });
+        const nextQueueFiltered = nextQueue.filter(
+          (nq) => !addedOccMidFlight.some((added) => added.clientId === nq.clientId)
+        );
+        writeJson(OFFLINE_OCCUPANCY_QUEUE_KEY, [...nextQueueFiltered, ...addedOccMidFlight]);
       }
 
       // 3. Flush queued Violators Logbook mutations

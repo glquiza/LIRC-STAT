@@ -50,10 +50,15 @@ import {
   getCleanRecordNotes,
   getDayOfWeekName,
   getLiteraryAreaColor,
+  getPastDatePHT,
   getRecordFacultyCount,
   getTodayPHT,
 } from '../utils/statistics';
-import { CalendarActivity, formatActivityTimeRange } from '../utils/calendarActivities';
+import {
+  CalendarActivity,
+  formatActivityTimeRange,
+  TemporaryHourClosure,
+} from '../utils/calendarActivities';
 
 interface LibrarianRecordsAndLogsProps {
   mode: 'records' | 'logs';
@@ -64,6 +69,7 @@ interface LibrarianRecordsAndLogsProps {
   isOperatingHours: boolean;
   calendarActivities?: CalendarActivity[];
   closedDaysOfWeek?: number[];
+  temporaryHourClosures?: TemporaryHourClosure[];
   onNotify: (type: 'success' | 'error', message: string) => void;
   onDataMutated: () => void;
 }
@@ -335,6 +341,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
   isOperatingHours,
   calendarActivities = [],
   closedDaysOfWeek = [],
+  temporaryHourClosures = [],
   onNotify,
   onDataMutated,
 }) => {
@@ -368,11 +375,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
   }, []);
 
   // Records filters & pagination
-  const [startDate, setStartDate] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 14);
-    return d.toISOString().slice(0, 10);
-  });
+  const [startDate, setStartDate] = useState<string>(() => getPastDatePHT(14));
   const [endDate, setEndDate] = useState<string>(todayDate || getTodayPHT());
   const [areaFilter, setAreaFilter] = useState<number | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'CORRECTED' | 'ANOMALY'>('ALL');
@@ -419,11 +422,7 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
   const [showLogBatchModal, setShowLogBatchModal] = useState<boolean>(false);
   const [logBatchTab, setLogBatchTab] = useState<'date' | 'range' | 'older' | 'filtered'>('date');
   const [logBatchDate, setLogBatchDate] = useState<string>(() => todayDate || getTodayPHT());
-  const [logBatchStartDate, setLogBatchStartDate] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 7);
-    return d.toISOString().slice(0, 10);
-  });
+  const [logBatchStartDate, setLogBatchStartDate] = useState<string>(() => getPastDatePHT(7));
   const [logBatchEndDate, setLogBatchEndDate] = useState<string>(() => todayDate || getTodayPHT());
   const [logBatchDaysOlder, setLogBatchDaysOlder] = useState<number>(30);
   const [logBatchActionFilter, setLogBatchActionFilter] = useState<ActivityActionType | 'ALL'>('ALL');
@@ -503,10 +502,11 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
       isOperatingHours,
       calendarActivities,
       closedDaysOfWeek,
+      hourClosures: temporaryHourClosures,
       timeSlots,
     });
     return computed.missingIntervals;
-  }, [areaFilter, sortedAreas, startDate, endDate, records, todayDate, currentSlot, isOperatingHours, calendarActivities, closedDaysOfWeek, timeSlots]);
+  }, [areaFilter, sortedAreas, startDate, endDate, records, todayDate, currentSlot, isOperatingHours, calendarActivities, closedDaysOfWeek, temporaryHourClosures, timeSlots]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

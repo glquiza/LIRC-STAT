@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
 import { getOperatingHoursWindow, getTimeSlotsFromCache } from './timeSlots';
+import { getTodayPHT } from './statistics';
 
 export interface CalendarActivity {
   id: string;
@@ -786,7 +787,7 @@ export function parseCarrierCalendarActivity(row: {
 
   const title = row.full_name.replace(CALENDAR_CARRIER_PREFIX, '').trim();
   const parts = row.staff_code.split('::');
-  const date = parts[1] || new Date().toISOString().slice(0, 10);
+  const date = parts[1] || getTodayPHT();
   const timeSpec = parts[2] || 'WHOLE';
   const isWholeDay = timeSpec === 'WHOLE';
   const [start, end] = timeSpec.includes('-') ? timeSpec.split('-') : ['08:00', '18:00'];

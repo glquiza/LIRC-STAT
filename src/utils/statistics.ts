@@ -184,6 +184,16 @@ export function getTodayPHT(): string {
   return formatter.format(now);
 }
 
+export function getPastDatePHT(daysAgo: number): string {
+  const target = new Date(Date.now() - Math.max(0, daysAgo) * 86400000);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(target);
+}
+
 export function getSlotEndMinutes(slot: string, customSlots?: TimeSlotDefinition[]): number {
   const activeSlots = customSlots && customSlots.length > 0 ? customSlots : getTimeSlotsFromCache();
   const found = activeSlots.find((s) => s.value === slot);

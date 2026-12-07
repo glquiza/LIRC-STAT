@@ -59,6 +59,7 @@ import {
   getDayOfWeekName,
   getExpectedSlotsForDate,
   getLiteraryAreaColor,
+  getPastDatePHT,
   getRecordFacultyCount,
   getTodayPHT,
   getSlotEndTimeLabel,
@@ -363,11 +364,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [selectedCompletedSlot, setSelectedCompletedSlot] = useState<string | null>(null);
 
   // History filters & pagination
-  const [historyStartDate, setHistoryStartDate] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 14);
-    return d.toISOString().slice(0, 10);
-  });
+  const [historyStartDate, setHistoryStartDate] = useState<string>(() => getPastDatePHT(14));
   const [historyEndDate, setHistoryEndDate] = useState<string>(getTodayPHT());
   const [historyAreaFilter, setHistoryAreaFilter] = useState<number | 'ALL'>('ALL');
   const [historyOnlyMine, setHistoryOnlyMine] = useState<boolean>(true);
@@ -1133,23 +1130,42 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     [myActiveSession, sortedAreas]
   );
 
-  const expectedTodaySlots = useMemo(
-    () =>
-      getExpectedSlotsForDate(
-        todayDate,
-        todayDate,
-        serverClock?.completed_slot || intervalCountdown.latestCompletedSlot || null,
-        intervalCountdown.isOperatingHours,
-        timeSlots
-      ),
-    [
+  const expectedTodaySlots = useMemo(() => {
+    const wholeDayCheck = isDateWholeDaySuspended(
       todayDate,
-      serverClock?.completed_slot,
-      intervalCountdown.latestCompletedSlot,
+      calendarActivities,
+      closedDaysOfWeek
+    );
+    if (wholeDayCheck.isSuspended) {
+      return [];
+    }
+    const raw = getExpectedSlotsForDate(
+      todayDate,
+      todayDate,
+      serverClock?.completed_slot || intervalCountdown.latestCompletedSlot || null,
       intervalCountdown.isOperatingHours,
-      timeSlots,
-    ]
-  );
+      timeSlots
+    );
+    return raw.filter(
+      (slotVal) =>
+        !isSlotExcludedByCalendar(
+          todayDate,
+          slotVal,
+          calendarActivities,
+          closedDaysOfWeek,
+          temporaryHourClosures
+        ).isExcluded
+    );
+  }, [
+    todayDate,
+    serverClock?.completed_slot,
+    intervalCountdown.latestCompletedSlot,
+    intervalCountdown.isOperatingHours,
+    timeSlots,
+    calendarActivities,
+    closedDaysOfWeek,
+    temporaryHourClosures,
+  ]);
 
   const todayLookup = useMemo(() => {
     const byAreaSlot = new Map<string, OccupancyRecord>();

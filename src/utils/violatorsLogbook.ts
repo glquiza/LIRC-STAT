@@ -16,7 +16,7 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
-import { formatTimestampPHT } from './statistics';
+import { formatTimestampPHT, getTodayPHT } from './statistics';
 import {
   enqueueViolationCreate,
   enqueueViolationDelete,
@@ -1179,7 +1179,7 @@ export function exportViolationsToExcel(
 
   XLSX.utils.book_append_sheet(wb, ws, 'Violators Logbook');
 
-  const fileName = `LIRC_Violators_Logbook_${sanitizeFileName(new Date().toISOString().slice(0, 10))}.xlsx`;
+  const fileName = `LIRC_Violators_Logbook_${sanitizeFileName(getTodayPHT())}.xlsx`;
   XLSX.writeFile(wb, fileName);
 }
 
@@ -1309,7 +1309,7 @@ export function exportViolationsToPDF(
     },
   });
 
-  const fileName = `LIRC_Violators_Logbook_${sanitizeFileName(new Date().toISOString().slice(0, 10))}.pdf`;
+  const fileName = `LIRC_Violators_Logbook_${sanitizeFileName(getTodayPHT())}.pdf`;
   doc.save(fileName);
 }
 
@@ -1508,7 +1508,7 @@ export async function exportViolationsToWord(
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `LIRC_Violators_Logbook_${sanitizeFileName(new Date().toISOString().slice(0, 10))}.docx`;
+  link.download = `LIRC_Violators_Logbook_${sanitizeFileName(getTodayPHT())}.docx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
