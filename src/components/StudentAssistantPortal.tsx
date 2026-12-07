@@ -26,6 +26,8 @@ import {
   Send,
   ShieldAlert,
   Users,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -111,6 +113,26 @@ import {
   trackStationDuty,
   untrackStationDuty,
 } from '../utils/stationDutyTracking';
+import {
+  createLocalOfflineMonitoringSession,
+  enqueueOccupancyCreate,
+  enqueueOccupancyUpdate,
+  enqueueSessionExit,
+  getOccupancyQueue,
+  getOfflineSyncStatus,
+  isBrowserOnline,
+  isNetworkError,
+  isRecordPendingSync,
+  loadSAOfflineSnapshot,
+  mergePendingOccupancyIntoRecords,
+  OfflineSyncStatusSnapshot,
+  QueuedOccupancyMutation,
+  removeQueuedOccupancyByClientId,
+  resolveOccupancyConflict,
+  saveSAOfflineSnapshot,
+  subscribeToOfflineSync,
+  syncAllOfflineQueues,
+} from '../utils/offlineSync';
 
 interface StudentAssistantPortalProps {
   profile: UserProfile;
@@ -220,8 +242,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     [sortedAreas]
   );
 
+  // Restore last offline snapshot immediately for zero-latency offline startup
+  const initialOfflineSnapshotRef = useRef(loadSAOfflineSnapshot(profile.id));
+  const initialSnap = initialOfflineSnapshotRef.current;
+
   // Server-synchronized clock
-  const [serverClock, setServerClock] = useState<ServerClock | null>(null);
+  const [serverClock, setServerClock] = useState<ServerClock | null>(() => initialSnap?.serverClock || null);
   const [liveTimeOffsetMs, setLiveTimeOffsetMs] = useState<number>(0);
   const [nowTick, setNowTick] = useState<number>(Date.now());
 
@@ -230,17 +256,34 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [areaFilterType, setAreaFilterType] = useState<'ALL' | 'STATISTICAL' | 'STATIONS'>('ALL');
   const isInitialSessionCheckRef = useRef<boolean>(true);
 
-  const [activeSessions, setActiveSessions] = useState<MonitoringSession[]>([]);
-  const [myActiveSession, setMyActiveSession] = useState<MonitoringSession | null>(null);
+  const [activeSessions, setActiveSessions] = useState<MonitoringSession[]>(() => initialSnap?.activeSessions || []);
+  const [myActiveSession, setMyActiveSession] = useState<MonitoringSession | null>(
+    () => initialSnap?.myActiveSession || null
+  );
   const [startingAreaId, setStartingAreaId] = useState<number | null>(null);
   const [exitingSession, setExitingSession] = useState<boolean>(false);
 
-  const [todayRecords, setTodayRecords] = useState<OccupancyRecord[]>([]);
-  const [myTotalSubmissions, setMyTotalSubmissions] = useState<number>(0);
-  const [myActivityLogs, setMyActivityLogs] = useState<ActivityLog[]>([]);
-  const [loadingDashboard, setLoadingDashboard] = useState<boolean>(true);
+  const [todayRecords, setTodayRecords] = useState<OccupancyRecord[]>(() => {
+    const baseDate = initialSnap?.todayDate || getTodayPHT();
+    const baseRecs = initialSnap?.todayDate === baseDate ? initialSnap.todayRecords : [];
+    return mergePendingOccupancyIntoRecords(mergeRecordOverrides(baseRecs), profile.id, {
+      startDate: baseDate,
+      endDate: baseDate,
+    });
+  });
+  const [myTotalSubmissions, setMyTotalSubmissions] = useState<number>(() => initialSnap?.myTotalSubmissions || 0);
+  const [myActivityLogs, setMyActivityLogs] = useState<ActivityLog[]>(() => initialSnap?.myActivityLogs || []);
+  const [loadingDashboard, setLoadingDashboard] = useState<boolean>(() => !initialSnap);
   const [myDutySchedules, setMyDutySchedules] = useState<DutyScheduleAssignment[]>(() =>
-    parseDutySchedulesFromProfile(profile)
+    initialSnap?.myDutySchedules && initialSnap.myDutySchedules.length > 0
+      ? initialSnap.myDutySchedules
+      : parseDutySchedulesFromProfile(profile)
+  );
+  const [syncStatus, setSyncStatus] = useState<OfflineSyncStatusSnapshot>(() =>
+    getOfflineSyncStatus(profile.id)
+  );
+  const [syncConflicts, setSyncConflicts] = useState<QueuedOccupancyMutation[]>(() =>
+    getOccupancyQueue(profile.id).filter((i) => i.status === 'conflict')
   );
   const [showDutyScheduleModal, setShowDutyScheduleModal] = useState<boolean>(false);
   const [dutyScheduleTab, setDutyScheduleTab] = useState<DayGroup>('Monday');
@@ -297,7 +340,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [historyAreaFilter, setHistoryAreaFilter] = useState<number | 'ALL'>('ALL');
   const [historyOnlyMine, setHistoryOnlyMine] = useState<boolean>(true);
   const [historySearch, setHistorySearch] = useState<string>('');
-  const [historyRecords, setHistoryRecords] = useState<OccupancyRecord[]>([]);
+  const [historyRecords, setHistoryRecords] = useState<OccupancyRecord[]>(() =>
+    mergePendingOccupancyIntoRecords(
+      mergeRecordOverrides(initialSnap?.historyRecords || []),
+      profile.id
+    )
+  );
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   const [historyPage, setHistoryPage] = useState<number>(1);
 
@@ -351,16 +399,21 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   }, [showDutyScheduleModal]);
 
   const syncServerClock = useCallback(async () => {
-    const reqStart = Date.now();
-    const { data, error } = await supabase.rpc('get_server_clock');
-    if (!error && data) {
-      const clk = data as ServerClock;
-      setServerClock(clk);
-      const serverMs = new Date(clk.server_utc).getTime();
-      if (!Number.isNaN(serverMs)) {
-        setLiveTimeOffsetMs(serverMs - reqStart);
+    if (!isBrowserOnline()) return;
+    try {
+      const reqStart = Date.now();
+      const { data, error } = await supabase.rpc('get_server_clock');
+      if (!error && data) {
+        const clk = data as ServerClock;
+        setServerClock(clk);
+        const serverMs = new Date(clk.server_utc).getTime();
+        if (!Number.isNaN(serverMs)) {
+          setLiveTimeOffsetMs(serverMs - reqStart);
+        }
+        setHistoryEndDate(clk.record_date);
       }
-      setHistoryEndDate(clk.record_date);
+    } catch {
+      // Offline / unreachable: preserve cached clock & device local clock fallback cleanly
     }
   }, []);
 
@@ -574,78 +627,246 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   );
 
   const loadDashboardData = useCallback(async (silent = false) => {
+    if (!isBrowserOnline()) {
+      setTodayRecords((prev) =>
+        mergePendingOccupancyIntoRecords(mergeRecordOverrides(prev), profile.id, {
+          startDate: todayDate,
+          endDate: todayDate,
+        })
+      );
+      if (!silent) setLoadingDashboard(false);
+      return;
+    }
+
     if (!silent) setLoadingDashboard(true);
-    const [sessionsRes, todayRecsRes, myCountRes, logsRes, profileRes, calList, closedList, hoursList] = await Promise.all([
-      supabase
-        .from('monitoring_sessions')
-        .select('*')
-        .eq('status', 'active')
-        .order('started_at', { ascending: false }),
-      supabase
-        .from('occupancy_records')
-        .select('*')
-        .eq('record_date', todayDate)
-        .order('time_slot', { ascending: true }),
-      supabase
-        .from('occupancy_records')
-        .select('id', { count: 'exact', head: true })
-        .eq('recorded_by', profile.id),
-      supabase
-        .from('activity_logs')
-        .select('*')
-        .eq('actor_id', profile.id)
-        .order('created_at', { ascending: false })
-        .limit(12),
-      supabase
-        .from('user_profiles')
-        .select('*')
-        .eq('id', profile.id)
-        .maybeSingle(),
-      fetchCalendarActivities(supabase),
-      fetchClosedDaysOfWeek(supabase),
-      fetchTemporaryHourClosures(supabase),
-    ]);
+    try {
+      const [sessionsRes, todayRecsRes, myCountRes, logsRes, profileRes, calList, closedList, hoursList] = await Promise.all([
+        supabase
+          .from('monitoring_sessions')
+          .select('*')
+          .eq('status', 'active')
+          .order('started_at', { ascending: false }),
+        supabase
+          .from('occupancy_records')
+          .select('*')
+          .eq('record_date', todayDate)
+          .order('time_slot', { ascending: true }),
+        supabase
+          .from('occupancy_records')
+          .select('id', { count: 'exact', head: true })
+          .eq('recorded_by', profile.id),
+        supabase
+          .from('activity_logs')
+          .select('*')
+          .eq('actor_id', profile.id)
+          .order('created_at', { ascending: false })
+          .limit(12),
+        supabase
+          .from('user_profiles')
+          .select('*')
+          .eq('id', profile.id)
+          .maybeSingle(),
+        fetchCalendarActivities(supabase),
+        fetchClosedDaysOfWeek(supabase),
+        fetchTemporaryHourClosures(supabase),
+      ]);
 
-    if (calList) {
-      setCalendarActivities(calList);
-    }
-    if (closedList) {
-      setClosedDaysOfWeek(closedList);
-    }
-    if (hoursList) {
-      setTemporaryHourClosures(hoursList);
-    }
-
-    if (!profileRes.error && profileRes.data) {
-      setMyDutySchedules(parseDutySchedulesFromProfile(profileRes.data as UserProfile));
-    }
-
-    if (!sessionsRes.error && sessionsRes.data) {
-      const sessList = sessionsRes.data as MonitoringSession[];
-      setActiveSessions(sessList);
-      const mine = sessList.find((s) => s.user_id === profile.id) || null;
-      setMyActiveSession(mine);
-      if (isInitialSessionCheckRef.current) {
-        isInitialSessionCheckRef.current = false;
-        if (mine) {
-          setViewMode('session');
-        }
-      } else if (!mine) {
-        setViewMode((prev) => (prev === 'session' ? 'areas' : prev));
+      if (calList) {
+        setCalendarActivities(calList);
       }
+      if (closedList) {
+        setClosedDaysOfWeek(closedList);
+      }
+      if (hoursList) {
+        setTemporaryHourClosures(hoursList);
+      }
+
+      if (!profileRes.error && profileRes.data) {
+        setMyDutySchedules(parseDutySchedulesFromProfile(profileRes.data as UserProfile));
+      }
+
+      if (!sessionsRes.error && sessionsRes.data) {
+        const sessList = sessionsRes.data as MonitoringSession[];
+        setActiveSessions(sessList);
+        const mine = sessList.find((s) => s.user_id === profile.id) || null;
+        setMyActiveSession((prev) => {
+          // Preserve a local offline-started session until the assistant explicitly exits it
+          if (!mine && prev && prev.id < 0) return prev;
+          return mine;
+        });
+        if (isInitialSessionCheckRef.current) {
+          isInitialSessionCheckRef.current = false;
+          if (mine) {
+            setViewMode('session');
+          }
+        } else if (!mine) {
+          setViewMode((prev) =>
+            prev === 'session' && myActiveSession && myActiveSession.id < 0 ? prev : prev === 'session' ? 'areas' : prev
+          );
+        }
+      }
+      if (!todayRecsRes.error && todayRecsRes.data) {
+        setTodayRecords(
+          mergePendingOccupancyIntoRecords(
+            mergeRecordOverrides(todayRecsRes.data as OccupancyRecord[]),
+            profile.id,
+            { startDate: todayDate, endDate: todayDate }
+          )
+        );
+      } else {
+        setTodayRecords((prev) =>
+          mergePendingOccupancyIntoRecords(mergeRecordOverrides(prev), profile.id, {
+            startDate: todayDate,
+            endDate: todayDate,
+          })
+        );
+      }
+      if (!myCountRes.error && typeof myCountRes.count === 'number') {
+        setMyTotalSubmissions(myCountRes.count);
+      }
+      if (!logsRes.error && logsRes.data) {
+        setMyActivityLogs(logsRes.data as ActivityLog[]);
+      }
+    } catch {
+      // Offline / network error fallback: preserve cached records & queued items cleanly
+      setTodayRecords((prev) =>
+        mergePendingOccupancyIntoRecords(mergeRecordOverrides(prev), profile.id, {
+          startDate: todayDate,
+          endDate: todayDate,
+        })
+      );
+    } finally {
+      if (!silent) setLoadingDashboard(false);
     }
-    if (!todayRecsRes.error && todayRecsRes.data) {
-      setTodayRecords(mergeRecordOverrides(todayRecsRes.data as OccupancyRecord[]));
-    }
-    if (!myCountRes.error && typeof myCountRes.count === 'number') {
-      setMyTotalSubmissions(myCountRes.count);
-    }
-    if (!logsRes.error && logsRes.data) {
-      setMyActivityLogs(logsRes.data as ActivityLog[]);
+  }, [profile.id, todayDate, myActiveSession]);
+
+  // Persist offline snapshot whenever key portal data changes
+  useEffect(() => {
+    saveSAOfflineSnapshot({
+      userId: profile.id,
+      todayDate,
+      todayRecords,
+      historyRecords,
+      myTotalSubmissions,
+      myDutySchedules,
+      myActivityLogs,
+      activeSessions,
+      myActiveSession,
+      serverClock,
+      savedAt: new Date().toISOString(),
+    });
+  }, [
+    profile.id,
+    todayDate,
+    todayRecords,
+    historyRecords,
+    myTotalSubmissions,
+    myDutySchedules,
+    myActivityLogs,
+    activeSessions,
+    myActiveSession,
+    serverClock,
+  ]);
+
+  const loadDashboardDataRef = useRef(loadDashboardData);
+  loadDashboardDataRef.current = loadDashboardData;
+  const loadHistoryRecordsRef = useRef<() => Promise<void>>(async () => {});
+
+  const runAutoSync = useCallback(
+    async (showSuccessToast = false) => {
+      if (!isBrowserOnline()) {
+        setSyncStatus(getOfflineSyncStatus(profile.id));
+        return;
+      }
+      const beforePending = getOfflineSyncStatus(profile.id).totalPendingCount;
+      const res = await syncAllOfflineQueues(supabase);
+      setSyncStatus(getOfflineSyncStatus(profile.id));
+      setSyncConflicts(getOccupancyQueue(profile.id).filter((i) => i.status === 'conflict'));
+
+      if (Object.keys(res.syncedTempIdMap).length > 0) {
+        setTodayRecords((prev) =>
+          prev.map((r) => (r.id < 0 && res.syncedTempIdMap[r.id] ? res.syncedTempIdMap[r.id] : r))
+        );
+        setHistoryRecords((prev) =>
+          prev.map((r) => (r.id < 0 && res.syncedTempIdMap[r.id] ? res.syncedTempIdMap[r.id] : r))
+        );
+      }
+
+      const syncedTotal =
+        res.syncedOccupancyCount + res.syncedViolationsCount + res.syncedExitsCount;
+      if (syncedTotal > 0) {
+        if (showSuccessToast || beforePending > 0) {
+          showToast(
+            'success',
+            `Synchronized ${syncedTotal} offline item${syncedTotal === 1 ? '' : 's'} with central database.`
+          );
+        }
+        await loadDashboardDataRef.current(true);
+        await loadHistoryRecordsRef.current();
+      } else if (res.conflictOccupancyCount > 0) {
+        showToast(
+          'error',
+          `${res.conflictOccupancyCount} queued occupancy entry matched an existing server record. Review the sync conflict notice above.`
+        );
+      }
+    },
+    [profile.id]
+  );
+
+  useEffect(() => {
+    const syncState = () => {
+      setSyncStatus(getOfflineSyncStatus(profile.id));
+      setSyncConflicts(getOccupancyQueue(profile.id).filter((i) => i.status === 'conflict'));
+    };
+
+    const unsub = subscribeToOfflineSync(syncState);
+
+    const handleOnline = () => {
+      syncState();
+      showToast('success', 'Back online! Synchronizing locally saved records...');
+      void syncServerClock();
+      void runAutoSync(true);
+    };
+
+    const handleOffline = () => {
+      syncState();
+      showToast(
+        'error',
+        'No internet connection. You can keep monitoring areas & logging counts offline — changes will sync automatically when reconnected.'
+      );
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && isBrowserOnline()) {
+        if (getOfflineSyncStatus(profile.id).totalPendingCount > 0) {
+          void runAutoSync(false);
+        }
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    // Initial auto-sync check on mount + periodic retry every 15s when items are waiting
+    if (isBrowserOnline() && getOfflineSyncStatus(profile.id).totalPendingCount > 0) {
+      void runAutoSync(false);
     }
 
-    if (!silent) setLoadingDashboard(false);
-  }, [profile.id, todayDate]);
+    const retryTimer = setInterval(() => {
+      if (isBrowserOnline() && getOfflineSyncStatus(profile.id).totalPendingCount > 0) {
+        void runAutoSync(false);
+      }
+    }, 15000);
+
+    return () => {
+      unsub();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(retryTimer);
+    };
+  }, [profile.id, runAutoSync, syncServerClock]);
 
   useEffect(() => {
     loadDashboardData();
@@ -764,26 +985,67 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   }, [dutyStatus.nextShiftOccurrence, lastNotifiedScheduleKey]);
 
   const loadHistoryRecords = useCallback(async () => {
-    setLoadingHistory(true);
-    const { data, error } = await supabase.rpc('get_occupancy_records_range', {
-      p_start_date: historyStartDate,
-      p_end_date: historyEndDate,
-      p_area_id: historyAreaFilter === 'ALL' ? null : historyAreaFilter,
-    });
-    if (error) {
-      showToast('error', `Could not load records: ${error.message}`);
+    const buildOfflineFilteredHistory = (baseList: OccupancyRecord[]) => {
+      const merged = mergePendingOccupancyIntoRecords(
+        mergeRecordOverrides(baseList),
+        profile.id,
+        {
+          startDate: historyStartDate,
+          endDate: historyEndDate,
+          areaId: historyAreaFilter,
+        }
+      );
+      merged.sort((a, b) => {
+        if (a.record_date !== b.record_date) return b.record_date.localeCompare(a.record_date);
+        return b.time_slot.localeCompare(a.time_slot);
+      });
+      return merged;
+    };
+
+    if (!isBrowserOnline()) {
+      const snap = loadSAOfflineSnapshot(profile.id);
+      const basePool = [
+        ...(snap?.historyRecords || []),
+        ...todayRecords,
+      ];
+      const deduped = Array.from(new Map(basePool.map((r) => [`${r.record_date}|${r.time_slot}|${r.area_id}`, r])).values());
+      setHistoryRecords(buildOfflineFilteredHistory(deduped));
+      setHistoryPage(1);
       setLoadingHistory(false);
       return;
     }
-    const list = Array.isArray(data) ? (data as OccupancyRecord[]) : [];
-    list.sort((a, b) => {
-      if (a.record_date !== b.record_date) return b.record_date.localeCompare(a.record_date);
-      return b.time_slot.localeCompare(a.time_slot);
-    });
-    setHistoryRecords(mergeRecordOverrides(list));
-    setHistoryPage(1);
-    setLoadingHistory(false);
-  }, [historyStartDate, historyEndDate, historyAreaFilter]);
+
+    setLoadingHistory(true);
+    try {
+      const { data, error } = await supabase.rpc('get_occupancy_records_range', {
+        p_start_date: historyStartDate,
+        p_end_date: historyEndDate,
+        p_area_id: historyAreaFilter === 'ALL' ? null : historyAreaFilter,
+      });
+      if (error) {
+        if (isNetworkError(error)) {
+          const snap = loadSAOfflineSnapshot(profile.id);
+          setHistoryRecords(buildOfflineFilteredHistory(snap?.historyRecords || todayRecords));
+          setHistoryPage(1);
+          setLoadingHistory(false);
+          return;
+        }
+        showToast('error', `Could not load records: ${error.message}`);
+        setLoadingHistory(false);
+        return;
+      }
+      const list = Array.isArray(data) ? (data as OccupancyRecord[]) : [];
+      setHistoryRecords(buildOfflineFilteredHistory(list));
+      setHistoryPage(1);
+    } catch {
+      const snap = loadSAOfflineSnapshot(profile.id);
+      setHistoryRecords(buildOfflineFilteredHistory(snap?.historyRecords || todayRecords));
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [historyStartDate, historyEndDate, historyAreaFilter, profile.id, todayRecords]);
+
+  loadHistoryRecordsRef.current = loadHistoryRecords;
 
   useEffect(() => {
     if (viewMode === 'history') {
@@ -982,10 +1244,50 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       targetAreaId = codeMap[area.code?.toUpperCase()] || codeMap[area.slug?.toUpperCase()] || 2;
     }
 
+    const enterOfflineSession = (resolvedAreaId: number) => {
+      const offlineSession = createLocalOfflineMonitoringSession(
+        profile.id,
+        profile.full_name || 'Staff',
+        profile.staff_code || '',
+        {
+          ...area,
+          id: resolvedAreaId,
+        }
+      );
+      setActiveStationDutyAreaId(null);
+      try {
+        localStorage.removeItem(`lirc_active_station_${profile.id}_${todayDate}`);
+      } catch {
+        // ignore
+      }
+      setMyActiveSession(offlineSession);
+      setStudentCount(Math.min(area.capacity, 15));
+      setFacultyCount(0);
+      setNotes('');
+      setViewMode('session');
+      showToast(
+        'success',
+        `Offline Mode: Monitoring ${area.name}. Entered counts will save locally and auto-sync once connected.`
+      );
+    };
+
+    if (!isBrowserOnline()) {
+      enterOfflineSession(targetAreaId);
+      return;
+    }
+
     setStartingAreaId(area.id);
-    let { data, error } = await supabase.rpc('start_monitoring_session', {
-      p_area_id: targetAreaId,
-    });
+    let data: unknown = null;
+    let error: any = null;
+    try {
+      const res = await supabase.rpc('start_monitoring_session', {
+        p_area_id: targetAreaId,
+      });
+      data = res.data;
+      error = res.error;
+    } catch (caught) {
+      error = caught;
+    }
 
     // Auto-recovery: if error is "not found or inactive", query active areas and retry
     if (error && error.message?.includes('not found')) {
@@ -1020,6 +1322,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setStartingAreaId(null);
 
     if (error) {
+      if (isNetworkError(error)) {
+        enterOfflineSession(targetAreaId);
+        return;
+      }
       showToast('error', `Could not enter area: ${error.message}`);
       return;
     }
@@ -1049,27 +1355,79 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       setViewMode('areas');
       return;
     }
-    setExitingSession(true);
     const areaName = myActiveSession.area_name;
-    const { error } = await supabase.rpc('exit_monitoring_session', {
-      p_session_id: myActiveSession.id,
-    });
-    setExitingSession(false);
+    const exitedAreaId = myActiveSession.area_id;
+    const sessionId = myActiveSession.id;
 
-    if (error) {
-      showToast('error', `Could not exit area: ${error.message}`);
+    const finalizeLocalExit = (offlineQueued: boolean) => {
+      setMyActiveSession(null);
+      setViewMode('areas');
+      const matchingShifts = dutyStatus.todayShifts.filter((s) => s.areaId === exitedAreaId);
+      if (matchingShifts.length > 0) {
+        unmarkShiftEntered(matchingShifts.map((s) => s.id));
+      }
+      showToast(
+        'success',
+        offlineQueued
+          ? `Exited ${areaName} offline. All locally stored counts remain safe and will sync automatically.`
+          : `Exited ${areaName}. All submitted counts remain saved.`
+      );
+    };
+
+    if (sessionId < 0 || !isBrowserOnline()) {
+      if (sessionId > 0) {
+        enqueueSessionExit({
+          sessionId,
+          userId: profile.id,
+          areaId: exitedAreaId,
+          areaName,
+          exitedAt: new Date().toISOString(),
+        });
+      }
+      finalizeLocalExit(true);
       return;
     }
 
-    const exitedAreaId = myActiveSession.area_id;
-    setMyActiveSession(null);
-    setViewMode('areas');
-    const matchingShifts = dutyStatus.todayShifts.filter((s) => s.areaId === exitedAreaId);
-    if (matchingShifts.length > 0) {
-      unmarkShiftEntered(matchingShifts.map((s) => s.id));
+    setExitingSession(true);
+    try {
+      const { error } = await supabase.rpc('exit_monitoring_session', {
+        p_session_id: sessionId,
+      });
+      setExitingSession(false);
+
+      if (error) {
+        if (isNetworkError(error)) {
+          enqueueSessionExit({
+            sessionId,
+            userId: profile.id,
+            areaId: exitedAreaId,
+            areaName,
+            exitedAt: new Date().toISOString(),
+          });
+          finalizeLocalExit(true);
+          return;
+        }
+        showToast('error', `Could not exit area: ${error.message}`);
+        return;
+      }
+
+      finalizeLocalExit(false);
+      await loadDashboardData();
+    } catch (caught) {
+      setExitingSession(false);
+      if (isNetworkError(caught)) {
+        enqueueSessionExit({
+          sessionId,
+          userId: profile.id,
+          areaId: exitedAreaId,
+          areaName,
+          exitedAt: new Date().toISOString(),
+        });
+        finalizeLocalExit(true);
+        return;
+      }
+      showToast('error', 'Could not exit area. Please try again.');
     }
-    showToast('success', `Exited ${areaName}. All submitted counts remain saved.`);
-    await loadDashboardData();
   };
 
   // 30-Minute Schedule Interval Logic:
@@ -1187,7 +1545,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       ? effectiveTargetSlot
       : fallbackSlot;
 
-    // 1. Instant Optimistic Record for 0ms UI Update
+    const nowIso = new Date().toISOString();
+    const validSessionId = myActiveSession?.id && myActiveSession.id > 0 ? myActiveSession.id : null;
+
+    // 1. Instant Optimistic Record + Persistent Offline Queue (0ms UI + Zero Loss Guarantee)
     const tempId = -Date.now();
     const optimisticRecord: OccupancyRecord = {
       id: tempId,
@@ -1198,9 +1559,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       faculty_count: cleanFacultyCount,
       recorded_by: profile.id,
       recorded_by_name: profile.full_name || 'Staff',
-      session_id: myActiveSession?.id || null,
+      session_id: validSessionId,
       notes: cleanNotes,
-      recorded_at: new Date().toISOString(),
+      recorded_at: nowIso,
       is_off_hours_entry: !intervalCountdown.isOperatingHours,
       is_corrected: false,
       correction_count: 0,
@@ -1208,9 +1569,30 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       last_corrected_by_name: null,
       last_corrected_at: null,
       correction_reason: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: nowIso,
+      updated_at: nowIso,
     };
+
+    const queuedItem = enqueueOccupancyCreate({
+      userId: profile.id,
+      tempId,
+      record: {
+        record_date: todayDate,
+        time_slot: targetSlotToSubmit,
+        area_id: activeArea.id,
+        area_name: activeArea.name,
+        occupancy_count: cleanCount,
+        faculty_count: cleanFacultyCount,
+        recorded_by: profile.id,
+        recorded_by_name: profile.full_name || 'Staff',
+        session_id: validSessionId,
+        notes: cleanNotes,
+        recorded_at: nowIso,
+        is_off_hours_entry: !intervalCountdown.isOperatingHours,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+    });
 
     // 2. Instantly update UI state so cards and counts reflect immediately (0ms)
     setTodayRecords((prev) => {
@@ -1226,11 +1608,22 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     });
     setHistoryRecords((prev) => [optimisticRecord, ...prev.filter((r) => r.id !== tempId)]);
 
-    // 3. Clear inputs & display success immediately
+    // 3. Clear inputs & display status immediately
     setFacultyCount(0);
     setNotes('');
     setSelectedCompletedSlot(null);
     setSubmitting(false);
+
+    if (!isBrowserOnline()) {
+      showToast(
+        'success',
+        cleanFacultyCount > 0
+          ? `Saved locally offline (${cleanCount} students & ${cleanFacultyCount} faculty for ${activeArea.name}). Will auto-sync when connected.`
+          : `Saved locally offline (${cleanCount} students for ${activeArea.name}). Will auto-sync when connected.`
+      );
+      return;
+    }
+
     showToast(
       'success',
       cleanFacultyCount > 0
@@ -1238,20 +1631,25 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         : `Saved ${cleanCount} students for ${activeArea.name} (${formatSlotRangeLabel(targetSlotToSubmit)}).`
     );
 
-    // 4. Asynchronously send network request to Supabase without blocking UI
+    // 4. Asynchronously send network request to Supabase without blocking UI (retains queue on network drop)
     (async () => {
       try {
         const { data, error } = await supabase.rpc('submit_occupancy_record', {
           p_area_id: activeArea.id,
           p_occupancy_count: cleanCount,
           p_notes: cleanNotes,
-          p_session_id: myActiveSession.id,
+          p_session_id: validSessionId,
           p_fallback_slot: targetSlotToSubmit,
         });
 
         let savedRecord: OccupancyRecord | null = data as OccupancyRecord;
 
         if (error) {
+          if (isNetworkError(error)) {
+            showToast('error', 'Connection lost during sync — record stays safely saved offline and will sync automatically.');
+            return;
+          }
+
           let backfillErrMsg = '';
           if (profile.role === 'librarian') {
             const { data: backfillData, error: backfillErr } = await supabase.rpc(
@@ -1282,14 +1680,28 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                 occupancy_count: cleanCount,
                 recorded_by: profile.id,
                 recorded_by_name: profile.full_name,
-                session_id: myActiveSession.id,
+                session_id: validSessionId,
                 notes: cleanNotes,
+                recorded_at: nowIso,
+                is_off_hours_entry: !intervalCountdown.isOperatingHours,
+                created_at: nowIso,
+                updated_at: nowIso,
               })
               .select()
               .single();
 
             if (directErr) {
+              if (isNetworkError(directErr)) {
+                showToast('error', 'Connection lost during sync — record stays safely saved offline and will sync automatically.');
+                return;
+              }
+              if (directErr.code === '23505' || /duplicate/i.test(error.message || '')) {
+                // Delegate duplicate conflict detection cleanly to sync engine so zero data is overwritten
+                await runAutoSync(false);
+                return;
+              }
               console.error('Failed to submit occupancy record:', error, directErr);
+              removeQueuedOccupancyByClientId(queuedItem.clientId);
               setTodayRecords((prev) => prev.filter((r) => r.id !== tempId));
               setHistoryRecords((prev) => prev.filter((r) => r.id !== tempId));
               const fallbackMsg =
@@ -1304,13 +1716,21 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         }
 
         if (savedRecord) {
+          removeQueuedOccupancyByClientId(queuedItem.clientId);
           setTodayRecords((prev) => prev.map((r) => (r.id === tempId ? savedRecord! : r)));
+          setHistoryRecords((prev) => prev.map((r) => (r.id === tempId ? savedRecord! : r)));
         }
       } catch (err: any) {
-        console.error('Network error during submit occupancy:', err);
+        if (isNetworkError(err)) {
+          showToast('error', 'Connection dropped — record stays queued locally and will auto-sync on reconnect.');
+        } else {
+          console.error('Error during submit occupancy:', err);
+        }
       } finally {
-        loadDashboardData(true);
-        syncServerClock();
+        if (isBrowserOnline()) {
+          loadDashboardData(true);
+          syncServerClock();
+        }
       }
     })();
   };
@@ -1323,8 +1743,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setSavingInline(true);
     const cleanCount = Math.max(0, Math.round(countToSave));
     const cleanReason = 'Direct count update by Student Assistant';
+    const existingTarget =
+      todayRecords.find((r) => r.id === recordId) ||
+      historyRecords.find((r) => r.id === recordId);
+    const nowIso = new Date().toISOString();
 
-    // Immediate optimistic update in state and local storage
+    // Immediate optimistic update in state and persistent offline storage
     setTodayRecords((prev) =>
       prev.map((r) =>
         r.id === recordId
@@ -1332,7 +1756,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               ...r,
               occupancy_count: cleanCount,
               is_corrected: true,
-              last_corrected_at: new Date().toISOString(),
+              last_corrected_at: nowIso,
             }
           : r
       )
@@ -1344,44 +1768,96 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               ...r,
               occupancy_count: cleanCount,
               is_corrected: true,
-              last_corrected_at: new Date().toISOString(),
+              last_corrected_at: nowIso,
             }
           : r
       )
     );
-    saveLocalRecordOverride(recordId, cleanCount);
+    if (recordId > 0) {
+      saveLocalRecordOverride(recordId, cleanCount);
+    }
 
-    const { error } = await supabase.rpc('correct_occupancy_record', {
-      p_record_id: recordId,
-      p_new_count: cleanCount,
-      p_reason: cleanReason,
+    const queuedEdit = enqueueOccupancyUpdate({
+      userId: profile.id,
+      targetRecordId: recordId,
+      record: {
+        record_date: existingTarget?.record_date || todayDate,
+        time_slot: existingTarget?.time_slot || '08:00',
+        area_id: existingTarget?.area_id || 1,
+        area_name: areaById.get(existingTarget?.area_id || 0)?.name || 'Library Area',
+        occupancy_count: cleanCount,
+        faculty_count: existingTarget ? getRecordFacultyCount(existingTarget) : 0,
+        recorded_by: existingTarget?.recorded_by || profile.id,
+        recorded_by_name: existingTarget?.recorded_by_name || profile.full_name,
+        session_id: existingTarget?.session_id ?? null,
+        notes: existingTarget?.notes || '',
+        recorded_at: existingTarget?.recorded_at || nowIso,
+        is_off_hours_entry: Boolean(existingTarget?.is_off_hours_entry),
+        created_at: existingTarget?.created_at || nowIso,
+        updated_at: nowIso,
+        correction_reason: cleanReason,
+      },
     });
 
-    if (error) {
-      const { data: updatedRows, error: directErr } = await supabase
-        .from('occupancy_records')
-        .update({
-          occupancy_count: cleanCount,
-          is_corrected: true,
-          last_corrected_by: profile.id,
-          last_corrected_by_name: profile.full_name,
-          last_corrected_at: new Date().toISOString(),
-          correction_reason: cleanReason,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', recordId)
-        .select();
+    if (!isBrowserOnline()) {
+      setSavingInline(false);
+      setInlineEditId(null);
+      showToast('success', `Updated locally to ${cleanCount}. Waiting to sync once connected.`);
+      return;
+    }
 
-      if (!directErr && updatedRows && updatedRows.length > 0) {
+    if (recordId < 0) {
+      await runAutoSync(false);
+      setSavingInline(false);
+      setInlineEditId(null);
+      showToast('success', `Student count updated to ${cleanCount}.`);
+      return;
+    }
+
+    try {
+      const { error } = await supabase.rpc('correct_occupancy_record', {
+        p_record_id: recordId,
+        p_new_count: cleanCount,
+        p_reason: cleanReason,
+      });
+
+      if (error) {
+        if (!isNetworkError(error)) {
+          const { data: updatedRows, error: directErr } = await supabase
+            .from('occupancy_records')
+            .update({
+              occupancy_count: cleanCount,
+              is_corrected: true,
+              last_corrected_by: profile.id,
+              last_corrected_by_name: profile.full_name,
+              last_corrected_at: nowIso,
+              correction_reason: cleanReason,
+              updated_at: nowIso,
+            })
+            .eq('id', recordId)
+            .select();
+
+          if (!directErr && updatedRows && updatedRows.length > 0) {
+            removeLocalRecordOverride(recordId);
+            removeQueuedOccupancyByClientId(queuedEdit.clientId);
+          }
+        }
+      } else {
         removeLocalRecordOverride(recordId);
+        removeQueuedOccupancyByClientId(queuedEdit.clientId);
       }
-    } else {
-      removeLocalRecordOverride(recordId);
+    } catch {
+      // Network issue: stays safely queued for automatic sync
     }
 
     setSavingInline(false);
     setInlineEditId(null);
-    showToast('success', `Student count updated to ${cleanCount}.`);
+    showToast(
+      'success',
+      isBrowserOnline()
+        ? `Student count updated to ${cleanCount}.`
+        : `Updated locally to ${cleanCount}. Waiting to sync once connected.`
+    );
   };
 
   const openEditRecordModal = (rec: OccupancyRecord) => {
@@ -1409,6 +1885,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const cleanFacultyCount = Math.max(0, Math.round(editFacultyCount));
     const cleanNotes = encodeRecordNotesWithFaculty(editNotes.trim(), cleanFacultyCount);
     const cleanReason = editReason.trim() || 'Direct count update by Student Assistant';
+    const nowIso = new Date().toISOString();
 
     // Immediate optimistic update in state and local storage
     setTodayRecords((prev) =>
@@ -1420,7 +1897,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               faculty_count: cleanFacultyCount,
               notes: cleanNotes,
               is_corrected: true,
-              last_corrected_at: new Date().toISOString(),
+              last_corrected_at: nowIso,
             }
           : r
       )
@@ -1434,56 +1911,102 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               faculty_count: cleanFacultyCount,
               notes: cleanNotes,
               is_corrected: true,
-              last_corrected_at: new Date().toISOString(),
+              last_corrected_at: nowIso,
             }
           : r
       )
     );
-    saveLocalRecordOverride(editingRecord.id, cleanCount, cleanNotes);
+    if (editingRecord.id > 0) {
+      saveLocalRecordOverride(editingRecord.id, cleanCount, cleanNotes);
+    }
 
-    const { error } = await supabase.rpc('correct_occupancy_record', {
-      p_record_id: editingRecord.id,
-      p_new_count: cleanCount,
-      p_reason: cleanReason,
-      p_notes: cleanNotes,
+    const queuedEdit = enqueueOccupancyUpdate({
+      userId: profile.id,
+      targetRecordId: editingRecord.id,
+      record: {
+        record_date: editingRecord.record_date,
+        time_slot: editingRecord.time_slot,
+        area_id: editingRecord.area_id,
+        area_name: areaById.get(editingRecord.area_id)?.name || 'Library Area',
+        occupancy_count: cleanCount,
+        faculty_count: cleanFacultyCount,
+        recorded_by: editingRecord.recorded_by || profile.id,
+        recorded_by_name: editingRecord.recorded_by_name || profile.full_name,
+        session_id: editingRecord.session_id ?? null,
+        notes: cleanNotes,
+        recorded_at: editingRecord.recorded_at,
+        is_off_hours_entry: Boolean(editingRecord.is_off_hours_entry),
+        created_at: editingRecord.created_at,
+        updated_at: nowIso,
+        correction_reason: cleanReason,
+      },
     });
 
-    if (error) {
-      const { data: updatedRows, error: directErr } = await supabase
-        .from('occupancy_records')
-        .update({
-          occupancy_count: cleanCount,
-          notes: cleanNotes,
-          is_corrected: true,
-          correction_count: (editingRecord.correction_count || 0) + 1,
-          last_corrected_by: profile.id,
-          last_corrected_by_name: profile.full_name,
-          last_corrected_at: new Date().toISOString(),
-          correction_reason: cleanReason,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', editingRecord.id)
-        .select();
+    let syncedImmediately = false;
+    if (isBrowserOnline()) {
+      if (editingRecord.id < 0) {
+        await runAutoSync(false);
+        syncedImmediately = true;
+      } else {
+        try {
+          const { error } = await supabase.rpc('correct_occupancy_record', {
+            p_record_id: editingRecord.id,
+            p_new_count: cleanCount,
+            p_reason: cleanReason,
+            p_notes: cleanNotes,
+          });
 
-      if (!directErr && updatedRows && updatedRows.length > 0) {
-        removeLocalRecordOverride(editingRecord.id);
+          if (error) {
+            if (!isNetworkError(error)) {
+              const { data: updatedRows, error: directErr } = await supabase
+                .from('occupancy_records')
+                .update({
+                  occupancy_count: cleanCount,
+                  notes: cleanNotes,
+                  is_corrected: true,
+                  correction_count: (editingRecord.correction_count || 0) + 1,
+                  last_corrected_by: profile.id,
+                  last_corrected_by_name: profile.full_name,
+                  last_corrected_at: nowIso,
+                  correction_reason: cleanReason,
+                  updated_at: nowIso,
+                })
+                .eq('id', editingRecord.id)
+                .select();
+
+              if (!directErr && updatedRows && updatedRows.length > 0) {
+                removeLocalRecordOverride(editingRecord.id);
+                removeQueuedOccupancyByClientId(queuedEdit.clientId);
+                syncedImmediately = true;
+              }
+            }
+          } else {
+            removeLocalRecordOverride(editingRecord.id);
+            removeQueuedOccupancyByClientId(queuedEdit.clientId);
+            syncedImmediately = true;
+          }
+        } catch {
+          // Network dropped -> remains safely queued
+        }
       }
-    } else {
-      removeLocalRecordOverride(editingRecord.id);
     }
 
     setSavingEdit(false);
     const targetAreaName = areaById.get(editingRecord.area_id)?.name || 'Area';
     showToast(
       'success',
-      cleanFacultyCount > 0
-        ? `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students & ${cleanFacultyCount} faculty.`
-        : `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students.`
+      syncedImmediately
+        ? cleanFacultyCount > 0
+          ? `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students & ${cleanFacultyCount} faculty.`
+          : `Updated ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}) to ${cleanCount} students.`
+        : `Updated locally offline for ${targetAreaName} (${formatSlotRangeLabel(editingRecord.time_slot)}). Will sync automatically once connected.`
     );
     setEditingRecord(null);
-    await loadDashboardData();
-    if (viewMode === 'history') {
-      await loadHistoryRecords();
+    if (isBrowserOnline()) {
+      await loadDashboardData(true);
+      if (viewMode === 'history') {
+        await loadHistoryRecords();
+      }
     }
   };
 
@@ -1509,7 +2032,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const targetSlot = fillingSlot.slot;
     const targetDate = fillingSlot.date;
 
-    // 1. Instant Optimistic Record for 0ms UI Update
+    const nowIso = new Date().toISOString();
+    const validSessionId = myActiveSession?.id && myActiveSession.id > 0 ? myActiveSession.id : null;
+
+    // 1. Instant Optimistic Record + Persistent Offline Queue (0ms UI Update)
     const tempId = -Date.now();
     const optimisticRecord: OccupancyRecord = {
       id: tempId,
@@ -1520,9 +2046,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       faculty_count: cleanFacultyCount,
       recorded_by: profile.id,
       recorded_by_name: profile.full_name || 'Staff',
-      session_id: myActiveSession?.id || null,
+      session_id: validSessionId,
       notes: encodedFallbackNotes,
-      recorded_at: new Date().toISOString(),
+      recorded_at: nowIso,
       is_off_hours_entry: !intervalCountdown.isOperatingHours,
       is_corrected: false,
       correction_count: 0,
@@ -1530,11 +2056,32 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       last_corrected_by_name: null,
       last_corrected_at: null,
       correction_reason: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      created_at: nowIso,
+      updated_at: nowIso,
     };
 
-    // 2. Instantly update UI state so card turns GREEN immediately (0ms)
+    const queuedItem = enqueueOccupancyCreate({
+      userId: profile.id,
+      tempId,
+      record: {
+        record_date: targetDate,
+        time_slot: targetSlot,
+        area_id: targetArea.id,
+        area_name: targetArea.name,
+        occupancy_count: cleanCount,
+        faculty_count: cleanFacultyCount,
+        recorded_by: profile.id,
+        recorded_by_name: profile.full_name || 'Staff',
+        session_id: validSessionId,
+        notes: encodedFallbackNotes,
+        recorded_at: nowIso,
+        is_off_hours_entry: !intervalCountdown.isOperatingHours,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+    });
+
+    // 2. Instantly update UI state so card reflects entry immediately (0ms)
     setTodayRecords((prev) => {
       const idx = prev.findIndex(
         (r) => r.area_id === targetArea.id && r.time_slot === targetSlot && r.record_date === targetDate
@@ -1553,6 +2100,17 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setFillingSlot(null);
     setSelectedCompletedSlot(null);
     setSavingFill(false);
+
+    if (!isBrowserOnline()) {
+      showToast(
+        'success',
+        cleanFacultyCount > 0
+          ? `Saved locally offline (${cleanCount} students & ${cleanFacultyCount} faculty for ${targetArea.name}). Will auto-sync when connected.`
+          : `Saved locally offline (${cleanCount} students for ${targetArea.name}). Will auto-sync when connected.`
+      );
+      return;
+    }
+
     showToast(
       'success',
       cleanFacultyCount > 0
@@ -1574,18 +2132,22 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               p_area_id: targetArea.id,
               p_occupancy_count: cleanCount,
               p_notes: encodedFallbackNotes,
-              p_session_id: myActiveSession?.id || null,
+              p_session_id: validSessionId,
               p_fallback_slot: targetSlot,
             }
           );
           if (!submitErr && submitData) {
             savedRecord = submitData as OccupancyRecord;
           } else if (submitErr) {
+            if (isNetworkError(submitErr)) {
+              showToast('error', 'Connection lost — saved locally offline and will sync automatically on reconnect.');
+              return;
+            }
             primaryErrMsg = submitErr.message || '';
           }
         }
 
-        // Direct insert into occupancy_records (allowed for all active authenticated staff)
+        // Direct insert into occupancy_records (preserves original date, timestamp, and Student Assistant info)
         if (!savedRecord) {
           const { data: directData, error: directErr } = await supabase
             .from('occupancy_records')
@@ -1596,8 +2158,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               occupancy_count: cleanCount,
               recorded_by: profile.id,
               recorded_by_name: profile.full_name,
-              session_id: myActiveSession?.id || null,
+              session_id: validSessionId,
               notes: encodedFallbackNotes,
+              recorded_at: nowIso,
+              is_off_hours_entry: !intervalCountdown.isOperatingHours,
+              created_at: nowIso,
+              updated_at: nowIso,
             })
             .select()
             .single();
@@ -1605,6 +2171,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           if (!directErr && directData) {
             savedRecord = directData as OccupancyRecord;
           } else {
+            if (directErr && isNetworkError(directErr)) {
+              showToast('error', 'Connection lost — saved locally offline and will sync automatically on reconnect.');
+              return;
+            }
             // Optional Librarian-only backfill fallback (never invoke or surface Librarian-only error for SAs)
             if (profile.role === 'librarian') {
               const { data: backfillData, error: backfillErr } = await supabase.rpc(
@@ -1623,8 +2193,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               }
             }
 
-            // If record already exists on server (duplicate slot), sync cleanly instead of failing
+            // If record already exists on server (duplicate slot), evaluate safely without overwriting
             if (!savedRecord) {
+              if (directErr?.code === '23505') {
+                await runAutoSync(false);
+                return;
+              }
               const { data: existingRow } = await supabase
                 .from('occupancy_records')
                 .select('*')
@@ -1634,9 +2208,20 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                 .maybeSingle();
 
               if (existingRow) {
-                savedRecord = existingRow as OccupancyRecord;
+                const srv = existingRow as OccupancyRecord;
+                if (
+                  srv.recorded_by === profile.id &&
+                  Number(srv.occupancy_count) === cleanCount &&
+                  (srv.notes || '').trim() === encodedFallbackNotes.trim()
+                ) {
+                  savedRecord = srv;
+                } else {
+                  await runAutoSync(false);
+                  return;
+                }
               } else if (directErr) {
                 console.error('Failed to record interval:', directErr, primaryErrMsg);
+                removeQueuedOccupancyByClientId(queuedItem.clientId);
                 setTodayRecords((prev) => prev.filter((r) => r.id !== tempId));
                 setHistoryRecords((prev) => prev.filter((r) => r.id !== tempId));
                 const rawErr = directErr.message || primaryErrMsg || 'Unable to save interval count.';
@@ -1651,14 +2236,22 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         }
 
         if (savedRecord) {
+          removeQueuedOccupancyByClientId(queuedItem.clientId);
           setTodayRecords((prev) => prev.map((r) => (r.id === tempId ? savedRecord! : r)));
+          setHistoryRecords((prev) => prev.map((r) => (r.id === tempId ? savedRecord! : r)));
         }
       } catch (err: any) {
-        console.error('Network error during interval logging:', err);
+        if (isNetworkError(err)) {
+          showToast('error', 'Connection dropped — saved locally offline and will auto-sync on reconnect.');
+        } else {
+          console.error('Error during interval logging:', err);
+        }
       } finally {
-        loadDashboardData(true);
-        if (viewMode === 'history') {
-          loadHistoryRecords();
+        if (isBrowserOnline()) {
+          loadDashboardData(true);
+          if (viewMode === 'history') {
+            loadHistoryRecords();
+          }
         }
       }
     })();
@@ -2107,14 +2700,60 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       }
       headerActions={
         <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Live Offline & Synchronization Status Pill */}
+          {!syncStatus.isOnline ? (
+            <span
+              className="px-2.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-[#F3CE75] text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0"
+              title="Working offline — data is stored locally on your device and will auto-sync upon reconnect."
+            >
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Offline</span>
+              {syncStatus.totalPendingCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-stat">
+                  {syncStatus.totalPendingCount}
+                </span>
+              )}
+            </span>
+          ) : syncStatus.isSyncing ? (
+            <span className="px-2.5 py-1.5 rounded-xl border border-[#E7B84B] bg-[#FEF9EC] dark:bg-[#2A2212] text-[#7D5B06] dark:text-[#F5D075] text-[11px] font-bold inline-flex items-center gap-1.5 shrink-0">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="hidden sm:inline">Syncing...</span>
+            </span>
+          ) : syncStatus.totalPendingCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => void runAutoSync(true)}
+              className="px-2.5 py-1.5 rounded-xl border border-[#A83232]/40 bg-[#FDF3F3] dark:bg-[#331717] hover:bg-[#A83232] hover:text-white text-[#A83232] dark:text-[#F5A3A3] text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0"
+              title="Click to synchronize queued local changes now"
+            >
+              <Wifi className="w-3.5 h-3.5 shrink-0" />
+              <span>{syncStatus.totalPendingCount} Pending</span>
+            </button>
+          ) : (
+            <span
+              className="hidden sm:inline-flex px-2.5 py-1.5 rounded-xl border border-[#71865A]/35 bg-[#F1F5EE] dark:bg-[#182414] text-[#455436] dark:text-[#B2D898] text-[11px] font-semibold items-center gap-1.5 shrink-0"
+              title={
+                syncStatus.lastSyncedAt
+                  ? `All records synced (last sync ${formatTimestampPHT(syncStatus.lastSyncedAt)})`
+                  : 'Connected & synchronized'
+              }
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#71865A] shrink-0" />
+              <span>Synced</span>
+            </span>
+          )}
+
           <button
             type="button"
             onClick={() => {
+              if (isBrowserOnline()) {
+                void runAutoSync(false);
+              }
               loadDashboardData();
               syncServerClock();
             }}
             className="p-1.5 sm:p-2 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-[#FFFFFF] dark:bg-[#1E1914] hover:bg-[#F5EBDD] dark:hover:bg-[#2A231C] text-[#332F2B] dark:text-[#F0E8DE] transition cursor-pointer shrink-0"
-            title="Refresh data"
+            title="Refresh & sync data"
           >
             <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${loadingDashboard ? 'animate-spin' : ''}`} />
           </button>
@@ -2138,6 +2777,140 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             )}
             <span>{toast.message}</span>
           </div>
+        </div>
+      )}
+
+      {/* Global Offline & Synchronization Status Banner */}
+      {(!syncStatus.isOnline || syncStatus.totalPendingCount > 0 || syncConflicts.length > 0) && (
+        <div className="mb-4 space-y-2.5 animate-literary-fade">
+          {(!syncStatus.isOnline || syncStatus.totalPendingCount > 0) && (
+            <div
+              className={`px-4 py-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-2xs ${
+                !syncStatus.isOnline
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-[#F3CE75]'
+                  : syncConflicts.length > 0 && syncStatus.totalPendingCount === syncConflicts.length
+                  ? 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232]/40 text-[#A83232] dark:text-[#F5A3A3]'
+                  : 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] text-[#7D5B06] dark:text-[#F5D075]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                {!syncStatus.isOnline ? (
+                  <WifiOff className="w-4 h-4 shrink-0" />
+                ) : syncStatus.isSyncing ? (
+                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Wifi className="w-4 h-4 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="font-bold">
+                    {!syncStatus.isOnline
+                      ? 'Offline Mode — Device Storage Active'
+                      : syncStatus.isSyncing
+                      ? 'Synchronizing Offline Records...'
+                      : `${syncStatus.totalPendingCount} Local Change(s) Waiting to Synchronize`}
+                  </div>
+                  <div className="text-[11px] opacity-90">
+                    {!syncStatus.isOnline
+                      ? `You can continue entering areas, logging student/faculty counts, and managing the Violators Logbook. ${
+                          syncStatus.totalPendingCount > 0
+                            ? `${syncStatus.totalPendingCount} entry/entries are stored locally and will auto-sync on reconnect.`
+                            : 'All new entries are saved locally and auto-sync upon reconnection.'
+                        }`
+                      : `Pending: ${syncStatus.pendingOccupancyCount} occupancy, ${syncStatus.pendingViolationsCount} violator(s)${
+                          syncStatus.conflictOccupancyCount > 0
+                            ? `, ${syncStatus.conflictOccupancyCount} conflict(s)`
+                            : ''
+                        }. Original dates, timestamps, and staff info are preserved.`}
+                  </div>
+                </div>
+              </div>
+
+              {syncStatus.isOnline &&
+                (syncStatus.pendingOccupancyCount > 0 ||
+                  syncStatus.pendingViolationsCount > 0 ||
+                  syncStatus.pendingExitsCount > 0) && (
+                  <button
+                    type="button"
+                    disabled={syncStatus.isSyncing}
+                    onClick={() => void runAutoSync(true)}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
+                    <span>Sync Now</span>
+                  </button>
+                )}
+            </div>
+          )}
+
+          {/* Non-destructive Conflict Resolution Cards (never overwrites silently) */}
+          {syncConflicts.map((conflict) => (
+            <div
+              key={conflict.clientId}
+              className="p-3.5 rounded-2xl bg-[#FDF3F3] dark:bg-[#2D1616] border border-[#A83232]/40 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="font-bold text-[#A83232] dark:text-[#F5A3A3] flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    Sync Conflict Preserved: {conflict.record.area_name} ·{' '}
+                    {formatShortDate(conflict.record.record_date)} (
+                    {formatSlotRangeLabel(conflict.record.time_slot)})
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#332F2B] dark:text-[#E8DDD0]">
+                  Your offline entry: <strong>{conflict.record.occupancy_count} students</strong>{' '}
+                  vs. Server record:{' '}
+                  <strong>{conflict.conflictRecord?.occupancy_count ?? '—'} students</strong> (by{' '}
+                  {conflict.conflictRecord?.recorded_by_name || 'Staff'}).
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await resolveOccupancyConflict(
+                      conflict.clientId,
+                      'keep_server',
+                      supabase,
+                      profile
+                    );
+                    setSyncConflicts(getOccupancyQueue(profile.id).filter((i) => i.status === 'conflict'));
+                    setSyncStatus(getOfflineSyncStatus(profile.id));
+                    if (res.ok) {
+                      showToast('success', 'Kept server record and cleared conflict.');
+                      await loadDashboardData(true);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] text-[#332F2B] dark:text-[#F0E8DE] font-semibold cursor-pointer hover:bg-[#FAF5EE]"
+                >
+                  Keep Server
+                </button>
+                <button
+                  type="button"
+                  disabled={!syncStatus.isOnline}
+                  onClick={async () => {
+                    const res = await resolveOccupancyConflict(
+                      conflict.clientId,
+                      'overwrite_with_local',
+                      supabase,
+                      profile
+                    );
+                    setSyncConflicts(getOccupancyQueue(profile.id).filter((i) => i.status === 'conflict'));
+                    setSyncStatus(getOfflineSyncStatus(profile.id));
+                    if (res.ok) {
+                      showToast('success', 'Updated server with your offline entry.');
+                      await loadDashboardData(true);
+                    } else if (res.error) {
+                      showToast('error', res.error);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Use My Offline Count
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -3028,6 +3801,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                             <span className="text-[#6E665E] font-stat text-[11px] shrink-0">
                               {formatSlotRangeLabel(r.time_slot)}
                             </span>
+                            {isRecordPendingSync(r, profile.id) && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                                Pending Sync
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="font-stat font-bold text-[#332F2B] whitespace-nowrap">
@@ -3194,9 +3972,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   Click on any completed pending interval to record its student count.
                 </p>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-[#6E665E] dark:text-[#A89C8F]">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6E665E] dark:text-[#A89C8F]">
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-[#71865A]" /> Completed & Saved
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" /> Saved Locally (Pending Sync)
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-[#A83232]" /> Completed & Pending
@@ -3214,6 +3995,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                 const isCompleted = isSlotCompleted(slot.value, intervalCountdown.totalMinutes, timeSlots);
                 const isPendingSubmission = !rec && isCompleted;
                 const isCurrent = slot.value === effectiveTargetSlot;
+                const isSlotPendingSync = rec ? isRecordPendingSync(rec, profile.id) : false;
 
                 return (
                   <div
@@ -3232,7 +4014,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     }}
                     className={`p-3 rounded-xl border text-xs transition flex flex-col justify-between gap-2 cursor-pointer ${
                       rec
-                        ? 'bg-[#F1F5EE] dark:bg-[#1E2B1E] border-[#71865A]/40'
+                        ? isSlotPendingSync
+                          ? 'bg-[#FEF9EC] dark:bg-[#2C2210] border-[#E7B84B]'
+                          : 'bg-[#F1F5EE] dark:bg-[#1E2B1E] border-[#71865A]/40'
                         : isPendingSubmission
                         ? isCurrent
                           ? 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232] ring-2 ring-[#A83232]/30'
@@ -3247,7 +4031,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         {formatSlotRangeLabel(slot.value, timeSlots)}
                       </span>
                       {rec ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#71865A]" />
+                        isSlotPendingSync ? (
+                          <span
+                            className="text-[9px] font-bold text-[#7D5B06] dark:text-[#F5D075] bg-white/80 dark:bg-[#1E1914] px-1.5 py-0.5 rounded-full border border-[#E7B84B]/60 inline-flex items-center gap-1"
+                            title="Saved locally on device — waiting to synchronize"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                            Pending Sync
+                          </span>
+                        ) : (
+                          <span title="Synchronized" className="inline-flex">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#71865A]" />
+                          </span>
+                        )
                       ) : isPendingSubmission ? (
                         <span className="text-[10px] font-bold text-[#A83232] font-stat uppercase">
                           Due Now
@@ -3588,13 +4384,18 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               )}
                             </td>
                             <td className="py-2.5 px-4 whitespace-nowrap">
-                              {rec.is_corrected ? (
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] text-[#7D5B06] border border-[#E7B84B]/60">
-                                  Edited
+                              {isRecordPendingSync(rec, profile.id) ? (
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                                  Saved Locally · Pending Sync
+                                </span>
+                              ) : rec.is_corrected ? (
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FEF9EC] text-[#7D5B06] border border-[#E7B84B]/60 inline-flex items-center gap-1">
+                                  Edited · Synced
                                 </span>
                               ) : (
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#F1F5EE] text-[#455436] border border-[#71865A]/40">
-                                  Completed
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#F1F5EE] text-[#455436] border border-[#71865A]/40 inline-flex items-center gap-1">
+                                  Completed · Synced
                                 </span>
                               )}
                             </td>

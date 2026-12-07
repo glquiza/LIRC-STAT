@@ -24,10 +24,19 @@ import {
   Trash2,
   User,
   UserCheck,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
+import {
+  getOfflineSyncStatus,
+  isViolationPendingSync,
+  OfflineSyncStatusSnapshot,
+  subscribeToOfflineSync,
+  syncAllOfflineQueues,
+} from '../utils/offlineSync';
 import {
   calculateEffectiveRemainingSeconds,
   createViolation,
@@ -108,6 +117,9 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
   // Wall-clock tick for running countdowns
   const [, setTick] = useState<number>(0);
   const completingIdsRef = useRef<Set<string>>(new Set());
+  const [syncStatus, setSyncStatus] = useState<OfflineSyncStatusSnapshot>(() =>
+    getOfflineSyncStatus()
+  );
 
   // Load records
   const loadData = async () => {
@@ -126,8 +138,20 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     const unsubscribe = subscribeToViolations(supabase, () => {
       loadData();
     });
+    const unsubSync = subscribeToOfflineSync(() => {
+      const next = getOfflineSyncStatus();
+      setSyncStatus(next);
+    });
+    const handleOnline = () => {
+      syncAllOfflineQueues(supabase).then(() => {
+        loadData();
+      });
+    };
+    window.addEventListener('online', handleOnline);
     return () => {
       unsubscribe();
+      unsubSync();
+      window.removeEventListener('online', handleOnline);
     };
   }, []);
 
@@ -321,9 +345,9 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       setTimerMinutesInput(String(DEFAULT_TIMER_DURATION_MINUTES));
       setNotes('');
       setFormSuccess(
-        `Violation record successfully logged with a ${formatTimerDurationText(
-          durationSeconds
-        )} countdown timer!`
+        syncStatus.isOnline
+          ? `Violation record logged & synchronized with a ${formatTimerDurationText(durationSeconds)} countdown timer!`
+          : `Saved locally offline with a ${formatTimerDurationText(durationSeconds)} timer. It will automatically sync once connected.`
       );
       setShowAddModal(false);
       await loadData();
@@ -571,6 +595,49 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
         </div>
       )}
 
+      {/* Offline & Sync Status Banner */}
+      {(!syncStatus.isOnline || syncStatus.pendingViolationsCount > 0) && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2.5 shadow-sm ${
+            !syncStatus.isOnline
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-[#F3CE75]'
+              : 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] text-[#7D5B06] dark:text-[#F5D075]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {!syncStatus.isOnline ? (
+              <WifiOff className="w-4 h-4 shrink-0" />
+            ) : syncStatus.isSyncing ? (
+              <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
+            ) : (
+              <Wifi className="w-4 h-4 shrink-0" />
+            )}
+            <span>
+              {!syncStatus.isOnline
+                ? `Offline Mode Active — New violations, timer actions, and removals are saved locally${
+                    syncStatus.pendingViolationsCount > 0
+                      ? ` (${syncStatus.pendingViolationsCount} waiting to sync)`
+                      : ''
+                  } and will auto-sync upon reconnect.`
+                : syncStatus.isSyncing
+                ? `Synchronizing ${syncStatus.pendingViolationsCount} queued logbook update(s)...`
+                : `${syncStatus.pendingViolationsCount} local violation change(s) waiting to synchronize with central database.`}
+            </span>
+          </div>
+          {syncStatus.isOnline && syncStatus.pendingViolationsCount > 0 && (
+            <button
+              type="button"
+              disabled={syncStatus.isSyncing}
+              onClick={() => syncAllOfflineQueues(supabase).then(() => loadData())}
+              className="px-3 py-1.5 rounded-lg bg-[#A83232] hover:bg-[#8E2828] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
+              <span>Sync Now</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* KPI Stat Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white dark:bg-[#1B1714] p-3.5 sm:p-4 rounded-xl border border-stone-200/80 dark:border-[#383028] shadow-sm flex items-center gap-3 sm:gap-3.5">
@@ -714,6 +781,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   const durationButtonLabel = formatTimerDurationButton(durationSecs);
                   const durationTextLabel = formatTimerDurationText(durationSecs);
                   const isEditingThisDuration = editingDurationId === record.id;
+                  const isPendingSync = isViolationPendingSync(record.id);
 
                   return (
                     <tr
@@ -741,8 +809,19 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                           <span>•</span>
                           <span>{record.course}</span>
                         </div>
-                        <div className="text-[10px] text-stone-400 dark:text-[#8F8275] mt-0.5">
-                          Logged: {formatTimestampPHT(record.created_at)}
+                        <div className="text-[10px] text-stone-400 dark:text-[#8F8275] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>Logged: {formatTimestampPHT(record.created_at)}</span>
+                          {isPendingSync ? (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-[#F3CE75] border border-amber-300 dark:border-amber-800 font-semibold text-[9px]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                              Saved Locally · Pending Sync
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-[#88C57B] border border-emerald-200 dark:border-emerald-800 font-semibold text-[9px]">
+                              <CheckCircle2 className="w-2.5 h-2.5" />
+                              Synced
+                            </span>
+                          )}
                         </div>
                       </td>
 
