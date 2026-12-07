@@ -1113,15 +1113,52 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     [todayRecords, profile.id]
   );
 
+  const currentEnteredAreaName = useMemo(() => {
+    if (myActiveSession) return myActiveSession.area_name;
+    if (activeStationDutyAreaId !== null) {
+      return (
+        assignableDutyAreas.find((a) => a.id === activeStationDutyAreaId)?.name ||
+        'your current area'
+      );
+    }
+    return null;
+  }, [myActiveSession, activeStationDutyAreaId, assignableDutyAreas]);
+
+  const isLockedByAnotherArea = useCallback(
+    (targetAreaId: number) => {
+      if (myActiveSession && myActiveSession.area_id !== targetAreaId) return true;
+      if (activeStationDutyAreaId !== null && activeStationDutyAreaId !== targetAreaId) return true;
+      return false;
+    },
+    [myActiveSession, activeStationDutyAreaId]
+  );
+
   const handleEnterStationArea = useCallback(
     (area: LibraryArea) => {
-      // 1. If currently in an active statistical monitoring session, exit it cleanly
-      if (myActiveSession) {
-        supabase.rpc('exit_monitoring_session', { p_session_id: myActiveSession.id });
-        setMyActiveSession(null);
+      // Enforce strictly one active area/station at a time
+      if (myActiveSession && myActiveSession.area_id !== area.id) {
+        showToast(
+          'error',
+          `You can only enter one area at a time. Please exit ${myActiveSession.area_name} before entering ${area.name}.`
+        );
+        return;
+      }
+      if (activeStationDutyAreaId !== null && activeStationDutyAreaId !== area.id) {
+        const currentStationName =
+          assignableDutyAreas.find((a) => a.id === activeStationDutyAreaId)?.name ||
+          'your current station';
+        showToast(
+          'error',
+          `You can only enter one area at a time. Please leave ${currentStationName} before entering ${area.name}.`
+        );
+        return;
+      }
+      if (activeStationDutyAreaId === area.id) {
+        showToast('success', `You are already monitoring ${area.name}.`);
+        return;
       }
 
-      // 2. Find any matching duty shift for today to mark as entered
+      // 1. Find any matching duty shift for today to mark as entered
       const matchingTodayShift =
         dutyStatus.currentShift?.areaId === area.id
           ? dutyStatus.currentShift
@@ -1132,7 +1169,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         markShiftEntered(matchingTodayShift.id);
       }
 
-      // 3. Mark station as actively entered
+      // 2. Mark station as actively entered
       setActiveStationDutyAreaId(area.id);
       try {
         const key = `lirc_active_station_${profile.id}_${todayDate}`;
@@ -1141,7 +1178,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         // ignore
       }
 
-      // 4. Broadcast & track live presence across network and tabs
+      // 3. Broadcast & track live presence across network and tabs
       trackStationDuty(supabase, {
         userId: profile.id,
         userName: profile.full_name,
@@ -1158,7 +1195,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         }`
       );
     },
-    [dutyStatus.currentShift, dutyStatus.todayShifts, enteredShiftIds, markShiftEntered, myActiveSession, profile.id, profile.full_name, profile.staff_code, todayDate]
+    [
+      activeStationDutyAreaId,
+      assignableDutyAreas,
+      dutyStatus.currentShift,
+      dutyStatus.todayShifts,
+      enteredShiftIds,
+      markShiftEntered,
+      myActiveSession,
+      profile.id,
+      profile.full_name,
+      profile.staff_code,
+      todayDate,
+    ]
   );
 
   const handleLeaveStationArea = useCallback(
@@ -1192,39 +1241,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   );
 
   const handleSelectArea = async (area: LibraryArea) => {
-    // If entering an assigned duty area for today, mark the schedule as entered
-    if (dutyStatus.currentShift && dutyStatus.currentShift.areaId === area.id) {
-      markShiftEntered(dutyStatus.currentShift.id);
-    }
-    const matchingTodayShift = dutyStatus.todayShifts.find((s) => s.areaId === area.id);
-    if (matchingTodayShift) {
-      markShiftEntered(matchingTodayShift.id);
-    }
-
     // If this is a non-statistical station, handle station entry instead of starting headcount session
     if (isNonStatisticalArea(area.id) || !doesAreaRequireStatistics(area.id, area.name)) {
       handleEnterStationArea(area);
       return;
-    }
-
-    // Clear active station if moving to a statistical area
-    if (activeStationDutyAreaId !== null) {
-      const prevStation = assignableDutyAreas.find((a) => a.id === activeStationDutyAreaId);
-      untrackStationDuty(
-        supabase,
-        profile.id,
-        activeStationDutyAreaId,
-        profile.full_name,
-        profile.staff_code,
-        prevStation?.name || 'Service Station'
-      );
-      setActiveStationDutyAreaId(null);
-      try {
-        const key = `lirc_active_station_${profile.id}_${todayDate}`;
-        localStorage.removeItem(key);
-      } catch {
-        // ignore
-      }
     }
 
     // Resolve target area ID: map any legacy/mock IDs (>= 9000) to actual database IDs
@@ -1242,6 +1262,39 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         INTERNET: 4,
       };
       targetAreaId = codeMap[area.code?.toUpperCase()] || codeMap[area.slug?.toUpperCase()] || 2;
+    }
+
+    // Enforce strictly one active area/station at a time
+    if (myActiveSession) {
+      if (myActiveSession.area_id === targetAreaId || myActiveSession.area_id === area.id) {
+        setViewMode('session');
+        return;
+      }
+      showToast(
+        'error',
+        `You can only enter one area at a time. Please exit ${myActiveSession.area_name} before entering ${area.name}.`
+      );
+      return;
+    }
+
+    if (activeStationDutyAreaId !== null) {
+      const activeStationName =
+        assignableDutyAreas.find((a) => a.id === activeStationDutyAreaId)?.name ||
+        'your current station';
+      showToast(
+        'error',
+        `You can only enter one area at a time. Please leave ${activeStationName} before entering ${area.name}.`
+      );
+      return;
+    }
+
+    // If entering an assigned duty area for today, mark the schedule as entered
+    if (dutyStatus.currentShift && dutyStatus.currentShift.areaId === area.id) {
+      markShiftEntered(dutyStatus.currentShift.id);
+    }
+    const matchingTodayShift = dutyStatus.todayShifts.find((s) => s.areaId === area.id);
+    if (matchingTodayShift) {
+      markShiftEntered(matchingTodayShift.id);
     }
 
     const enterOfflineSession = (resolvedAreaId: number) => {
@@ -2626,7 +2679,31 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   {/* Action only on Today's Shifts */}
                   {isViewingTodayTab && areaObj.id > 0 && (
                     <div className="shrink-0 flex justify-end">
-                      {sched.requiresStatistics ? (
+                      {(sched.requiresStatistics && myActiveSession?.area_id === areaObj.id) ? (
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('session')}
+                          className="px-3.5 py-2 rounded-xl bg-[#71865A] hover:bg-[#5E704A] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-2xs whitespace-nowrap"
+                        >
+                          <span>Continue Session</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (!sched.requiresStatistics && activeStationDutyAreaId === areaObj.id) ? (
+                        <span className="px-3.5 py-2 rounded-xl bg-[#F1F5EE] dark:bg-[#182414] border border-[#71865A]/40 text-[#455436] dark:text-[#B2D898] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <Radio className="w-3.5 h-3.5 text-[#71865A] animate-pulse" />
+                          <span>Active Now</span>
+                        </span>
+                      ) : isLockedByAnotherArea(areaObj.id) ? (
+                        <button
+                          type="button"
+                          disabled
+                          title={`Exit ${currentEnteredAreaName} before entering ${areaObj.name}`}
+                          className="px-3.5 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold inline-flex items-center gap-1.5 cursor-not-allowed whitespace-nowrap opacity-80"
+                        >
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Exit {currentEnteredAreaName} First</span>
+                        </button>
+                      ) : sched.requiresStatistics ? (
                         <button
                           type="button"
                           onClick={() => handleSelectArea(areaObj)}
@@ -3571,6 +3648,16 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               Leave
                             </button>
                           </div>
+                        ) : isLockedByAnotherArea(area.id) ? (
+                          <button
+                            type="button"
+                            disabled
+                            title={`Only one area can be monitored at a time. Exit ${currentEnteredAreaName} first.`}
+                            className="w-full h-10 px-4 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Exit {currentEnteredAreaName} First</span>
+                          </button>
                         ) : hasMonitors ? (
                           <button
                             type="button"
@@ -3747,6 +3834,16 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               Leave
                             </button>
                           </div>
+                        ) : isLockedByAnotherArea(area.id) ? (
+                          <button
+                            type="button"
+                            disabled
+                            title={`Only one area can be monitored at a time. Exit ${currentEnteredAreaName} first.`}
+                            className="w-full h-10 px-4 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Exit {currentEnteredAreaName} First</span>
+                          </button>
                         ) : (
                           <button
                             type="button"
@@ -5036,13 +5133,22 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           (a) => a.id === dutyStatus.currentShiftOccurrence?.assignment.areaId
                         );
                         if (targetArea && (!myActiveSession || myActiveSession.area_id !== targetArea.id)) {
+                          if (isLockedByAnotherArea(targetArea.id)) {
+                            return (
+                              <button
+                                type="button"
+                                disabled
+                                className="w-full px-3 py-1.5 rounded-lg bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                              >
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                                Exit {currentEnteredAreaName} First
+                              </button>
+                            );
+                          }
                           return (
                             <button
                               type="button"
                               onClick={() => {
-                                if (dutyStatus.currentShiftOccurrence) {
-                                  markShiftEntered(dutyStatus.currentShiftOccurrence.assignment.id);
-                                }
                                 setShowDutyScheduleModal(false);
                                 handleSelectArea(targetArea);
                               }}
@@ -5098,13 +5204,22 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           (a) => a.id === dutyStatus.upcomingShiftOccurrence?.assignment.areaId
                         );
                         if (targetArea && (!myActiveSession || myActiveSession.area_id !== targetArea.id)) {
+                          if (isLockedByAnotherArea(targetArea.id)) {
+                            return (
+                              <button
+                                type="button"
+                                disabled
+                                className="w-full px-3 py-1.5 rounded-lg bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                              >
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                                Exit {currentEnteredAreaName} First
+                              </button>
+                            );
+                          }
                           return (
                             <button
                               type="button"
                               onClick={() => {
-                                if (dutyStatus.upcomingShiftOccurrence) {
-                                  markShiftEntered(dutyStatus.upcomingShiftOccurrence.assignment.id);
-                                }
                                 setShowDutyScheduleModal(false);
                                 handleSelectArea(targetArea);
                               }}
@@ -5271,17 +5386,28 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               </div>
 
                               {sched.requiresStatistics && areaObj.id > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setShowDutyScheduleModal(false);
-                                    handleSelectArea(areaObj);
-                                  }}
-                                  className="px-3.5 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0"
-                                >
-                                  Monitor {areaObj.name}
-                                  <ArrowRight className="w-3.5 h-3.5" />
-                                </button>
+                                isLockedByAnotherArea(areaObj.id) ? (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    className="px-3.5 py-2 rounded-xl bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center gap-1.5 cursor-not-allowed shrink-0 opacity-80"
+                                  >
+                                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                                    Exit {currentEnteredAreaName} First
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setShowDutyScheduleModal(false);
+                                      handleSelectArea(areaObj);
+                                    }}
+                                    className="px-3.5 py-2 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                                  >
+                                    Monitor {areaObj.name}
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                )
                               )}
                             </div>
                           </div>
