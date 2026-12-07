@@ -255,6 +255,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [activeViolatorsCount, setActiveViolatorsCount] = useState<number>(() => getActiveViolationsCount());
   const [areaFilterType, setAreaFilterType] = useState<'ALL' | 'STATISTICAL' | 'STATIONS'>('ALL');
   const isInitialSessionCheckRef = useRef<boolean>(true);
+  const sessionTransitionTokenRef = useRef<number>(0);
 
   const [activeSessions, setActiveSessions] = useState<MonitoringSession[]>(() => initialSnap?.activeSessions || []);
   const [myActiveSession, setMyActiveSession] = useState<MonitoringSession | null>(
@@ -634,6 +635,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   );
 
   const loadDashboardData = useCallback(async (silent = false) => {
+    const tokenAtStart = sessionTransitionTokenRef.current;
     if (!isBrowserOnline()) {
       setTodayRecords((prev) =>
         mergePendingOccupancyIntoRecords(mergeRecordOverrides(prev), profile.id, {
@@ -692,12 +694,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         setMyDutySchedules(parseDutySchedulesFromProfile(profileRes.data as UserProfile));
       }
 
-      if (!sessionsRes.error && sessionsRes.data) {
+      if (!sessionsRes.error && sessionsRes.data && sessionTransitionTokenRef.current === tokenAtStart) {
         const sessList = sessionsRes.data as MonitoringSession[];
         setActiveSessions(sessList);
         const mine = sessList.find((s) => s.user_id === profile.id) || null;
         setMyActiveSession((prev) => {
-          // Preserve a local offline-started session until the assistant explicitly exits it
+          // Preserve a local optimistic/offline session until backend upgrade or explicit exit
           if (!mine && prev && prev.id < 0) return prev;
           return mine;
         });
@@ -1304,96 +1306,18 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       markShiftEntered(matchingTodayShift.id);
     }
 
-    const enterOfflineSession = (resolvedAreaId: number) => {
-      const offlineSession = createLocalOfflineMonitoringSession(
-        profile.id,
-        profile.full_name || 'Staff',
-        profile.staff_code || '',
-        {
-          ...area,
-          id: resolvedAreaId,
-        }
-      );
-      setActiveStationDutyAreaId(null);
-      try {
-        localStorage.removeItem(`lirc_active_station_${profile.id}_${todayDate}`);
-      } catch {
-        // ignore
+    // 1. Instant 0ms Optimistic Entry (eliminates network round-trip freeze on "Opening...")
+    const transitionToken = ++sessionTransitionTokenRef.current;
+    const optimisticSession = createLocalOfflineMonitoringSession(
+      profile.id,
+      profile.full_name || 'Staff',
+      profile.staff_code || '',
+      {
+        ...area,
+        id: targetAreaId,
       }
-      setMyActiveSession(offlineSession);
-      setStudentCount(Math.min(area.capacity, 15));
-      setFacultyCount(0);
-      setNotes('');
-      setViewMode('session');
-      showToast(
-        'success',
-        `Offline Mode: Monitoring ${area.name}. Entered counts will save locally and auto-sync once connected.`
-      );
-    };
+    );
 
-    if (!isBrowserOnline()) {
-      enterOfflineSession(targetAreaId);
-      return;
-    }
-
-    setStartingAreaId(area.id);
-    let data: unknown = null;
-    let error: any = null;
-    try {
-      const res = await supabase.rpc('start_monitoring_session', {
-        p_area_id: targetAreaId,
-      });
-      data = res.data;
-      error = res.error;
-    } catch (caught) {
-      error = caught;
-    }
-
-    // Auto-recovery: if error is "not found or inactive", query active areas and retry
-    if (error && error.message?.includes('not found')) {
-      try {
-        const { data: dbAreas } = await supabase
-          .from('library_areas')
-          .select('id, code, slug, name')
-          .eq('is_active', true);
-        if (Array.isArray(dbAreas) && dbAreas.length > 0) {
-          const match =
-            dbAreas.find(
-              (a) =>
-                a.code === area.code ||
-                a.slug === area.slug ||
-                a.name?.toLowerCase() === area.name?.toLowerCase()
-            ) || dbAreas[0];
-          if (match) {
-            const retryRes = await supabase.rpc('start_monitoring_session', {
-              p_area_id: match.id,
-            });
-            if (!retryRes.error && retryRes.data) {
-              data = retryRes.data;
-              error = null;
-            }
-          }
-        }
-      } catch {
-        // ignore retry failure
-      }
-    }
-
-    setStartingAreaId(null);
-
-    if (error) {
-      if (isNetworkError(error)) {
-        enterOfflineSession(targetAreaId);
-        return;
-      }
-      showToast('error', `Could not enter area: ${error.message}`);
-      return;
-    }
-
-    // Refresh areas to ensure latest database state
-    onRefreshAreas?.();
-
-    // Clear active station if switching to statistical monitoring session
     setActiveStationDutyAreaId(null);
     try {
       localStorage.removeItem(`lirc_active_station_${profile.id}_${todayDate}`);
@@ -1401,16 +1325,119 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       // ignore
     }
 
-    setMyActiveSession(data as MonitoringSession);
+    setMyActiveSession(optimisticSession);
+    setActiveSessions((prev) => [
+      optimisticSession,
+      ...prev.filter((s) => s.user_id !== profile.id),
+    ]);
     setStudentCount(Math.min(area.capacity, 15));
     setFacultyCount(0);
     setNotes('');
     setViewMode('session');
+
+    if (!isBrowserOnline()) {
+      showToast(
+        'success',
+        `Offline Mode: Monitoring ${area.name}. Entered counts will save locally and auto-sync once connected.`
+      );
+      return;
+    }
+
     showToast('success', `Now monitoring ${area.name}. Click "Exit Area" when finished.`);
-    await loadDashboardData();
+
+    // 2. Asynchronously synchronize monitoring_sessions with Supabase without blocking navigation
+    (async () => {
+      let data: unknown = null;
+      let error: any = null;
+      try {
+        const res = await supabase.rpc('start_monitoring_session', {
+          p_area_id: targetAreaId,
+        });
+        data = res.data;
+        error = res.error;
+      } catch (caught) {
+        error = caught;
+      }
+
+      // Auto-recovery: if error is "not found or inactive", query active areas and retry
+      if (error && error.message?.includes('not found')) {
+        try {
+          const { data: dbAreas } = await supabase
+            .from('library_areas')
+            .select('id, code, slug, name')
+            .eq('is_active', true);
+          if (Array.isArray(dbAreas) && dbAreas.length > 0) {
+            const match =
+              dbAreas.find(
+                (a) =>
+                  a.code === area.code ||
+                  a.slug === area.slug ||
+                  a.name?.toLowerCase() === area.name?.toLowerCase()
+              ) || dbAreas[0];
+            if (match) {
+              const retryRes = await supabase.rpc('start_monitoring_session', {
+                p_area_id: match.id,
+              });
+              if (!retryRes.error && retryRes.data) {
+                data = retryRes.data;
+                error = null;
+              }
+            }
+          }
+        } catch {
+          // ignore retry failure
+        }
+      }
+
+      const persistedSession = data as MonitoringSession | null;
+
+      // If the user already exited or switched while this request was in-flight, close the stale DB session cleanly
+      if (sessionTransitionTokenRef.current !== transitionToken) {
+        if (persistedSession && persistedSession.id > 0) {
+          try {
+            await supabase.rpc('exit_monitoring_session', { p_session_id: persistedSession.id });
+          } catch {
+            enqueueSessionExit({
+              sessionId: persistedSession.id,
+              userId: profile.id,
+              areaId: persistedSession.area_id,
+              areaName: persistedSession.area_name,
+              exitedAt: new Date().toISOString(),
+            });
+          }
+        }
+        return;
+      }
+
+      if (error) {
+        if (isNetworkError(error)) {
+          // Seamless offline fallback — keep optimistic local session intact
+          return;
+        }
+        // Revert optimistic entry only on a genuine server-side validation failure
+        setMyActiveSession(null);
+        setActiveSessions((prev) => prev.filter((s) => s.id !== optimisticSession.id));
+        setViewMode('areas');
+        showToast('error', `Could not enter area: ${error.message}`);
+        return;
+      }
+
+      if (persistedSession) {
+        setMyActiveSession(persistedSession);
+        setActiveSessions((prev) => [
+          persistedSession,
+          ...prev.filter((s) => s.user_id !== profile.id && s.id !== optimisticSession.id),
+        ]);
+      }
+
+      onRefreshAreas?.();
+      void loadDashboardDataRef.current(true);
+    })();
   };
 
   const handleExitArea = async () => {
+    sessionTransitionTokenRef.current += 1;
+
     if (!myActiveSession) {
       setViewMode('areas');
       return;
@@ -1419,44 +1446,45 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const exitedAreaId = myActiveSession.area_id;
     const sessionId = myActiveSession.id;
 
-    const finalizeLocalExit = (offlineQueued: boolean) => {
-      setMyActiveSession(null);
-      setViewMode('areas');
-      const matchingShifts = dutyStatus.todayShifts.filter((s) => s.areaId === exitedAreaId);
-      if (matchingShifts.length > 0) {
-        unmarkShiftEntered(matchingShifts.map((s) => s.id));
-      }
-      showToast(
-        'success',
-        offlineQueued
-          ? `Exited ${areaName} offline. All locally stored counts remain safe and will sync automatically.`
-          : `Exited ${areaName}. All submitted counts remain saved.`
-      );
-    };
+    // 1. Instant 0ms UI Exit
+    setMyActiveSession(null);
+    setActiveSessions((prev) => prev.filter((s) => s.user_id !== profile.id && s.id !== sessionId));
+    setViewMode('areas');
+    const matchingShifts = dutyStatus.todayShifts.filter((s) => s.areaId === exitedAreaId);
+    if (matchingShifts.length > 0) {
+      unmarkShiftEntered(matchingShifts.map((s) => s.id));
+    }
 
-    if (sessionId < 0 || !isBrowserOnline()) {
-      if (sessionId > 0) {
-        enqueueSessionExit({
-          sessionId,
-          userId: profile.id,
-          areaId: exitedAreaId,
-          areaName,
-          exitedAt: new Date().toISOString(),
-        });
-      }
-      finalizeLocalExit(true);
+    const offlineOnly = sessionId < 0 || !isBrowserOnline();
+    showToast(
+      'success',
+      offlineOnly
+        ? `Exited ${areaName} offline. All locally stored counts remain safe and will sync automatically.`
+        : `Exited ${areaName}. All submitted counts remain saved.`
+    );
+
+    if (sessionId < 0) {
       return;
     }
 
-    setExitingSession(true);
-    try {
-      const { error } = await supabase.rpc('exit_monitoring_session', {
-        p_session_id: sessionId,
+    if (!isBrowserOnline()) {
+      enqueueSessionExit({
+        sessionId,
+        userId: profile.id,
+        areaId: exitedAreaId,
+        areaName,
+        exitedAt: new Date().toISOString(),
       });
-      setExitingSession(false);
+      return;
+    }
 
-      if (error) {
-        if (isNetworkError(error)) {
+    // 2. Asynchronously close monitoring session in Supabase without blocking UI
+    (async () => {
+      try {
+        const { error } = await supabase.rpc('exit_monitoring_session', {
+          p_session_id: sessionId,
+        });
+        if (error && isNetworkError(error)) {
           enqueueSessionExit({
             sessionId,
             userId: profile.id,
@@ -1464,30 +1492,23 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             areaName,
             exitedAt: new Date().toISOString(),
           });
-          finalizeLocalExit(true);
-          return;
         }
-        showToast('error', `Could not exit area: ${error.message}`);
-        return;
+      } catch (caught) {
+        if (isNetworkError(caught)) {
+          enqueueSessionExit({
+            sessionId,
+            userId: profile.id,
+            areaId: exitedAreaId,
+            areaName,
+            exitedAt: new Date().toISOString(),
+          });
+        }
+      } finally {
+        if (isBrowserOnline()) {
+          void loadDashboardDataRef.current(true);
+        }
       }
-
-      finalizeLocalExit(false);
-      await loadDashboardData();
-    } catch (caught) {
-      setExitingSession(false);
-      if (isNetworkError(caught)) {
-        enqueueSessionExit({
-          sessionId,
-          userId: profile.id,
-          areaId: exitedAreaId,
-          areaName,
-          exitedAt: new Date().toISOString(),
-        });
-        finalizeLocalExit(true);
-        return;
-      }
-      showToast('error', 'Could not exit area. Please try again.');
-    }
+    })();
   };
 
   // 30-Minute Schedule Interval Logic:
