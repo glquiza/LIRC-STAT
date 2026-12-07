@@ -260,7 +260,12 @@ export const LibrarianAreaAssignments: React.FC<LibrarianAreaAssignmentsProps> =
       .filter((s) => s.areaId === area.id && isScheduleMatchingDay(s.dayGroup, effectiveDayGroup))
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
-    const areaActiveSessions = activeSessions.filter((sess) => sess.area_id === area.id);
+    const normalizedAreaName = area.name.trim().toLowerCase();
+    const areaActiveSessions = activeSessions.filter(
+      (sess) =>
+        sess.area_id === area.id ||
+        (!!sess.area_name && sess.area_name.trim().toLowerCase() === normalizedAreaName)
+    );
 
     // Helper to compute individual assistant status
     const resolveAssistantStatus = (

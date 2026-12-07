@@ -108,6 +108,10 @@ import {
   StationDutyPresence,
 } from '../utils/stationDutyTracking';
 import {
+  mergeMonitoringSessions,
+  subscribeToActiveMonitoringSessions,
+} from '../utils/monitoringSessionSync';
+import {
   fetchTimeSlots,
   getOperatingHoursWindow,
   getTimeSlotsFromCache,
@@ -209,6 +213,16 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   useEffect(() => {
     const unsubscribe = subscribeToStationDuty(supabase, (sessions) => {
       setActiveStationDuties(sessions);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Subscribe to real-time statistical monitored area sessions (DB + presence + broadcast + cross-tab)
+  useEffect(() => {
+    const unsubscribe = subscribeToActiveMonitoringSessions(supabase, (sessions) => {
+      setActiveSessions(sessions);
     });
     return () => {
       unsubscribe();
@@ -410,7 +424,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     ]);
 
     if (!dayRes.error && dayRes.data) setDailyRecords(dayRes.data as OccupancyRecord[]);
-    if (!sessRes.error && sessRes.data) setActiveSessions(sessRes.data as MonitoringSession[]);
+    if (!sessRes.error && sessRes.data) {
+      setActiveSessions((prev) =>
+        mergeMonitoringSessions(sessRes.data as MonitoringSession[], prev)
+      );
+    }
     if (calList) setCalendarActivities(calList);
     if (closedList) setClosedDaysOfWeek(closedList);
     if (hoursList) setTemporaryHourClosures(hoursList);
@@ -1075,7 +1093,12 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
             <div ref={areasGridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {dailyComputed.areaSummaries.map((item) => {
-                const areaSessions = activeSessions.filter((s) => s.area_id === item.area.id);
+                const normalizedAreaName = item.area.name.trim().toLowerCase();
+                const areaSessions = activeSessions.filter(
+                  (s) =>
+                    s.area_id === item.area.id ||
+                    (!!s.area_name && s.area_name.trim().toLowerCase() === normalizedAreaName)
+                );
                 const uniqueAreaSessions = Array.from(
                   new Map(areaSessions.map((s) => [s.user_id, s])).values()
                 );

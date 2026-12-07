@@ -114,6 +114,12 @@ import {
   untrackStationDuty,
 } from '../utils/stationDutyTracking';
 import {
+  mergeMonitoringSessions,
+  subscribeToActiveMonitoringSessions,
+  trackAreaMonitoring,
+  untrackAreaMonitoring,
+} from '../utils/monitoringSessionSync';
+import {
   createLocalOfflineMonitoringSession,
   enqueueOccupancyCreate,
   enqueueOccupancyUpdate,
@@ -625,6 +631,35 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     };
   }, [activeStationDutyAreaId, myActiveSession, assignableDutyAreas, profile.id, profile.full_name, profile.staff_code]);
 
+  const myActiveSessionRef = useRef<MonitoringSession | null>(myActiveSession);
+  myActiveSessionRef.current = myActiveSession;
+
+  // Keep active statistical area monitoring announced across tabs, reconnects, and Librarian dashboard
+  useEffect(() => {
+    if (!myActiveSession) return;
+    const syncPresence = () => {
+      void trackAreaMonitoring(supabase, myActiveSession);
+    };
+    syncPresence();
+    window.addEventListener('online', syncPresence);
+    return () => {
+      window.removeEventListener('online', syncPresence);
+    };
+  }, [myActiveSession]);
+
+  // Subscribe to real-time active monitoring sessions across portals/tabs
+  useEffect(() => {
+    const unsubscribe = subscribeToActiveMonitoringSessions(supabase, (liveSessions) => {
+      const currentMine = myActiveSessionRef.current;
+      setActiveSessions(
+        mergeMonitoringSessions(liveSessions, currentMine ? [currentMine] : [])
+      );
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
   const markShiftEntered = useCallback(
     (shiftId: string) => {
       setEnteredShiftIds((prev) => {
@@ -721,7 +756,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
       if (!sessionsRes.error && sessionsRes.data && sessionTransitionTokenRef.current === tokenAtStart) {
         const sessList = sessionsRes.data as MonitoringSession[];
-        setActiveSessions(sessList);
+        setActiveSessions((prev) =>
+          mergeMonitoringSessions(
+            sessList,
+            prev.filter((s) => s.id < 0 && s.user_id === profile.id)
+          )
+        );
         const mine = sessList.find((s) => s.user_id === profile.id) || null;
         setMyActiveSession((prev) => {
           // Preserve a local optimistic/offline session until backend upgrade or explicit exit
@@ -734,8 +774,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             setViewMode('session');
           }
         } else if (!mine) {
+          const currentMine = myActiveSessionRef.current;
           setViewMode((prev) =>
-            prev === 'session' && myActiveSession && myActiveSession.id < 0 ? prev : prev === 'session' ? 'areas' : prev
+            prev === 'session' && currentMine && currentMine.id < 0 ? prev : prev === 'session' ? 'areas' : prev
           );
         }
       }
@@ -772,7 +813,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     } finally {
       if (!silent) setLoadingDashboard(false);
     }
-  }, [profile.id, todayDate, myActiveSession]);
+  }, [profile.id, todayDate]);
 
   // Persist offline snapshot whenever key portal data changes
   useEffect(() => {
@@ -1350,6 +1391,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       // ignore
     }
 
+    myActiveSessionRef.current = optimisticSession;
     setMyActiveSession(optimisticSession);
     setActiveSessions((prev) => [
       optimisticSession,
@@ -1359,6 +1401,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setFacultyCount(0);
     setNotes('');
     setViewMode('session');
+    void trackAreaMonitoring(supabase, optimisticSession);
 
     if (!isBrowserOnline()) {
       showToast(
@@ -1385,6 +1428,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       }
 
       // Auto-recovery: if error is "not found or inactive", query active areas and retry
+      let resolvedAreaId = targetAreaId;
+      let resolvedAreaName = area.name;
       if (error && error.message?.includes('not found')) {
         try {
           const { data: dbAreas } = await supabase
@@ -1400,6 +1445,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   a.name?.toLowerCase() === area.name?.toLowerCase()
               ) || dbAreas[0];
             if (match) {
+              resolvedAreaId = match.id;
+              resolvedAreaName = match.name || area.name;
               const retryRes = await supabase.rpc('start_monitoring_session', {
                 p_area_id: match.id,
               });
@@ -1411,6 +1458,37 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           }
         } catch {
           // ignore retry failure
+        }
+      }
+
+      // Direct table insert fallback if RPC failed for a non-network reason
+      if ((error || !data) && !isNetworkError(error)) {
+        try {
+          await supabase
+            .from('monitoring_sessions')
+            .update({ status: 'completed', ended_at: new Date().toISOString() })
+            .eq('user_id', profile.id)
+            .eq('status', 'active');
+          const insertRes = await supabase
+            .from('monitoring_sessions')
+            .insert({
+              user_id: profile.id,
+              user_name: profile.full_name || 'Staff',
+              staff_code: profile.staff_code || '',
+              area_id: resolvedAreaId,
+              area_name: resolvedAreaName,
+              status: 'active',
+              started_at: optimisticSession.started_at,
+              records_submitted: 0,
+            })
+            .select('*')
+            .single();
+          if (!insertRes.error && insertRes.data) {
+            data = insertRes.data;
+            error = null;
+          }
+        } catch {
+          // keep original error if direct fallback also fails
         }
       }
 
@@ -1440,6 +1518,8 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           return;
         }
         // Revert optimistic entry only on a genuine server-side validation failure
+        myActiveSessionRef.current = null;
+        void untrackAreaMonitoring(supabase, profile.id, targetAreaId);
         setMyActiveSession(null);
         setActiveSessions((prev) => prev.filter((s) => s.id !== optimisticSession.id));
         setViewMode('areas');
@@ -1448,11 +1528,13 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       }
 
       if (persistedSession) {
+        myActiveSessionRef.current = persistedSession;
         setMyActiveSession(persistedSession);
         setActiveSessions((prev) => [
           persistedSession,
           ...prev.filter((s) => s.user_id !== profile.id && s.id !== optimisticSession.id),
         ]);
+        void trackAreaMonitoring(supabase, persistedSession);
       }
 
       onRefreshAreas?.();
@@ -1472,9 +1554,18 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const sessionId = myActiveSession.id;
 
     // 1. Instant 0ms UI Exit
+    myActiveSessionRef.current = null;
     setMyActiveSession(null);
     setActiveSessions((prev) => prev.filter((s) => s.user_id !== profile.id && s.id !== sessionId));
     setViewMode('areas');
+    void untrackAreaMonitoring(
+      supabase,
+      profile.id,
+      exitedAreaId,
+      profile.full_name,
+      profile.staff_code,
+      areaName
+    );
     const matchingShifts = dutyStatus.todayShifts.filter((s) => s.areaId === exitedAreaId);
     if (matchingShifts.length > 0) {
       unmarkShiftEntered(matchingShifts.map((s) => s.id));
@@ -1509,14 +1600,22 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         const { error } = await supabase.rpc('exit_monitoring_session', {
           p_session_id: sessionId,
         });
-        if (error && isNetworkError(error)) {
-          enqueueSessionExit({
-            sessionId,
-            userId: profile.id,
-            areaId: exitedAreaId,
-            areaName,
-            exitedAt: new Date().toISOString(),
-          });
+        if (error) {
+          if (isNetworkError(error)) {
+            enqueueSessionExit({
+              sessionId,
+              userId: profile.id,
+              areaId: exitedAreaId,
+              areaName,
+              exitedAt: new Date().toISOString(),
+            });
+          } else {
+            await supabase
+              .from('monitoring_sessions')
+              .update({ status: 'completed', ended_at: new Date().toISOString() })
+              .eq('id', sessionId)
+              .eq('user_id', profile.id);
+          }
         }
       } catch (caught) {
         if (isNetworkError(caught)) {
@@ -3557,7 +3656,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     const areaRecsToday = todayLookup.byAreaList.get(area.id) || [];
                     const areaDue = expectedTodaySlots.length;
                     const areaMissing = Math.max(0, areaDue - areaRecsToday.length);
-                    const areaMonitors = activeSessions.filter((s) => s.area_id === area.id);
+                    const normalizedAreaName = area.name.trim().toLowerCase();
+                    const areaMonitors = activeSessions.filter(
+                      (s) =>
+                        s.area_id === area.id ||
+                        (!!s.area_name && s.area_name.trim().toLowerCase() === normalizedAreaName)
+                    );
                     const uniqueMonitors = Array.from(
                       new Map(areaMonitors.map((s) => [s.user_id, s])).values()
                     );
