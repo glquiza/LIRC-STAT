@@ -752,9 +752,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
             <h2 className="text-sm font-bold text-stone-900 dark:text-[#F0E8DE] uppercase tracking-wider">
               Recorded Violations ({filteredRecords.length})
             </h2>
-            <p className="text-xs text-stone-500 dark:text-[#A6998C]">
-              Each record includes a customizable countdown timer (default 1 hour) with Play, Pause, Resume, Completed status, and Remove controls.
-            </p>
           </div>
         </div>
 
