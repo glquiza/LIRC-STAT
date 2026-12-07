@@ -222,6 +222,124 @@ function playGentleChime(): void {
   }
 }
 
+const DAY_GROUP_COLOR_STYLES: Record<
+  DayGroup,
+  {
+    dot: string;
+    bar: string;
+    cardBase: string;
+    cardSelected: string;
+    titleSelected: string;
+    badgeFilled: string;
+    summaryBanner: string;
+  }
+> = {
+  Monday: {
+    dot: 'bg-[#A83232]',
+    bar: 'bg-[#A83232]',
+    cardBase:
+      'bg-[#FDF5F5] dark:bg-[#261616] border-[#E8C5C5] dark:border-[#5C2A2A] hover:border-[#A83232]/70 hover:bg-[#FCEBEB] dark:hover:bg-[#301B1B]',
+    cardSelected:
+      'bg-gradient-to-br from-[#FCEAEA] to-[#FDF5F5] dark:from-[#381B1B] dark:to-[#291515] border-[#A83232] ring-2 ring-[#A83232]/30 shadow-sm',
+    titleSelected: 'text-[#8E2222] dark:text-[#F5A3A3]',
+    badgeFilled:
+      'bg-[#FDECEC] dark:bg-[#3A1C1C] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD] dark:border-[#6B3030]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#FDF5F5] to-[#FAF5EE] dark:from-[#281818] dark:to-[#221D18] border-[#E8C5C5] dark:border-[#5C2A2A]',
+  },
+  Tuesday: {
+    dot: 'bg-[#D99B26]',
+    bar: 'bg-[#E7B84B]',
+    cardBase:
+      'bg-[#FFFBF0] dark:bg-[#261F0E] border-[#EBD89B] dark:border-[#5C4818] hover:border-[#D99B26]/80 hover:bg-[#FEF4D6] dark:hover:bg-[#302712]',
+    cardSelected:
+      'bg-gradient-to-br from-[#FEF3D1] to-[#FFFBF0] dark:from-[#382C12] dark:to-[#28200E] border-[#D99B26] ring-2 ring-[#E7B84B]/45 shadow-sm',
+    titleSelected: 'text-[#8A5904] dark:text-[#F5D075]',
+    badgeFilled:
+      'bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#8A5904] dark:text-[#F5D075] border border-[#E7B84B]/60 dark:border-[#6B501B]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#FFFBF0] to-[#FAF5EE] dark:from-[#261F0E] dark:to-[#221D18] border-[#EBD89B] dark:border-[#5C4818]',
+  },
+  Wednesday: {
+    dot: 'bg-[#71865A]',
+    bar: 'bg-[#71865A]',
+    cardBase:
+      'bg-[#F4F8F1] dark:bg-[#192316] border-[#C9DAC0] dark:border-[#3A4D2F] hover:border-[#71865A]/80 hover:bg-[#EAF2E4] dark:hover:bg-[#202E1C]',
+    cardSelected:
+      'bg-gradient-to-br from-[#E7F0E0] to-[#F4F8F1] dark:from-[#23341D] dark:to-[#1B2717] border-[#71865A] ring-2 ring-[#71865A]/35 shadow-sm',
+    titleSelected: 'text-[#455436] dark:text-[#B2D898]',
+    badgeFilled:
+      'bg-[#EAF2E4] dark:bg-[#22321C] text-[#455436] dark:text-[#B2D898] border border-[#B9CEAD] dark:border-[#3A4D2F]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#F4F8F1] to-[#FAF5EE] dark:from-[#1B2518] dark:to-[#221D18] border-[#C9DAC0] dark:border-[#3A4D2F]',
+  },
+  Thursday: {
+    dot: 'bg-[#8F4B38]',
+    bar: 'bg-[#8F4B38]',
+    cardBase:
+      'bg-[#FDF6F3] dark:bg-[#251A16] border-[#E7CBC1] dark:border-[#58352A] hover:border-[#8F4B38]/80 hover:bg-[#FAECE6] dark:hover:bg-[#2F211B]',
+    cardSelected:
+      'bg-gradient-to-br from-[#F9E8E1] to-[#FDF6F3] dark:from-[#36221B] dark:to-[#271A15] border-[#8F4B38] ring-2 ring-[#8F4B38]/35 shadow-sm',
+    titleSelected: 'text-[#7A3B2A] dark:text-[#F0B3A2]',
+    badgeFilled:
+      'bg-[#FAEBE5] dark:bg-[#38231C] text-[#7A3B2A] dark:text-[#F0B3A2] border border-[#DFB9AC] dark:border-[#633B2F]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#FDF6F3] to-[#FAF5EE] dark:from-[#261B17] dark:to-[#221D18] border-[#E7CBC1] dark:border-[#58352A]',
+  },
+  Friday: {
+    dot: 'bg-[#2E5A44]',
+    bar: 'bg-[#2E5A44]',
+    cardBase:
+      'bg-[#F1F7F4] dark:bg-[#14231C] border-[#BBD7C8] dark:border-[#2C523F] hover:border-[#2E5A44]/80 hover:bg-[#E4F0EA] dark:hover:bg-[#1A2D24]',
+    cardSelected:
+      'bg-gradient-to-br from-[#DFEEE6] to-[#F1F7F4] dark:from-[#1C3529] dark:to-[#16271F] border-[#2E5A44] ring-2 ring-[#2E5A44]/35 shadow-sm',
+    titleSelected: 'text-[#244736] dark:text-[#92D1B1]',
+    badgeFilled:
+      'bg-[#E4F0EA] dark:bg-[#1C3428] text-[#244736] dark:text-[#92D1B1] border border-[#AECFC0] dark:border-[#2C523F]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#F1F7F4] to-[#FAF5EE] dark:from-[#16251E] dark:to-[#221D18] border-[#BBD7C8] dark:border-[#2C523F]',
+  },
+  Saturday: {
+    dot: 'bg-[#4A6FA5]',
+    bar: 'bg-[#4A6FA5]',
+    cardBase:
+      'bg-[#F3F6FA] dark:bg-[#171E28] border-[#C6D3E6] dark:border-[#324259] hover:border-[#4A6FA5]/80 hover:bg-[#E7EEF7] dark:hover:bg-[#1E2735]',
+    cardSelected:
+      'bg-gradient-to-br from-[#E3ECF7] to-[#F3F6FA] dark:from-[#212D3F] dark:to-[#18212E] border-[#4A6FA5] ring-2 ring-[#4A6FA5]/35 shadow-sm',
+    titleSelected: 'text-[#355482] dark:text-[#A8C6F0]',
+    badgeFilled:
+      'bg-[#E7EEF7] dark:bg-[#222E40] text-[#355482] dark:text-[#A8C6F0] border border-[#B8C9E0] dark:border-[#324259]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#F3F6FA] to-[#FAF5EE] dark:from-[#18202B] dark:to-[#221D18] border-[#C6D3E6] dark:border-[#324259]',
+  },
+  MWF: {
+    dot: 'bg-[#A83232]',
+    bar: 'bg-[#A83232]',
+    cardBase:
+      'bg-[#FDF5F5] dark:bg-[#261616] border-[#E8C5C5] dark:border-[#5C2A2A] hover:border-[#A83232]/70 hover:bg-[#FCEBEB] dark:hover:bg-[#301B1B]',
+    cardSelected:
+      'bg-gradient-to-br from-[#FCEAEA] to-[#FDF5F5] dark:from-[#381B1B] dark:to-[#291515] border-[#A83232] ring-2 ring-[#A83232]/30 shadow-sm',
+    titleSelected: 'text-[#8E2222] dark:text-[#F5A3A3]',
+    badgeFilled:
+      'bg-[#FDECEC] dark:bg-[#3A1C1C] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD] dark:border-[#6B3030]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#FDF5F5] to-[#FAF5EE] dark:from-[#281818] dark:to-[#221D18] border-[#E8C5C5] dark:border-[#5C2A2A]',
+  },
+  TTh: {
+    dot: 'bg-[#D99B26]',
+    bar: 'bg-[#E7B84B]',
+    cardBase:
+      'bg-[#FFFBF0] dark:bg-[#261F0E] border-[#EBD89B] dark:border-[#5C4818] hover:border-[#D99B26]/80 hover:bg-[#FEF4D6] dark:hover:bg-[#302712]',
+    cardSelected:
+      'bg-gradient-to-br from-[#FEF3D1] to-[#FFFBF0] dark:from-[#382C12] dark:to-[#28200E] border-[#D99B26] ring-2 ring-[#E7B84B]/45 shadow-sm',
+    titleSelected: 'text-[#8A5904] dark:text-[#F5D075]',
+    badgeFilled:
+      'bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#8A5904] dark:text-[#F5D075] border border-[#E7B84B]/60 dark:border-[#6B501B]',
+    summaryBanner:
+      'bg-gradient-to-r from-[#FFFBF0] to-[#FAF5EE] dark:from-[#261F0E] dark:to-[#221D18] border-[#EBD89B] dark:border-[#5C4818]',
+  },
+};
+
 export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   profile,
   allAreas,
@@ -2524,41 +2642,33 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             const isSelected = dutyScheduleTab === group;
             const groupShifts = myDutySchedules.filter((s) => isScheduleMatchingDay(s.dayGroup, group));
             const isTodayGroup = isScheduleMatchingDay(dutyStatus.todayGroup, group);
-            const dotColor =
-              group === 'Monday'
-                ? 'bg-[#A83232]'
-                : group === 'Tuesday'
-                ? 'bg-[#E7B84B]'
-                : group === 'Wednesday'
-                ? 'bg-[#71865A]'
-                : group === 'Thursday'
-                ? 'bg-[#8F4B38]'
-                : group === 'Friday'
-                ? 'bg-[#2E5A44]'
-                : 'bg-[#332F2B] dark:bg-[#A6998C]';
+            const dayStyle = DAY_GROUP_COLOR_STYLES[group] || DAY_GROUP_COLOR_STYLES.Monday;
 
             return (
               <button
                 key={group}
                 type="button"
                 onClick={() => setDutyScheduleTab(group)}
-                className={`p-2.5 sm:p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
-                  isSelected
-                    ? 'bg-white dark:bg-[#241E18] border-[#A83232] shadow-xs ring-1 ring-[#A83232]'
-                    : 'bg-white/75 dark:bg-[#1B1714] border-[#D6C3A9] dark:border-[#383028] hover:bg-white dark:hover:bg-[#241E18] hover:border-[#A83232]/50'
+                className={`relative overflow-hidden p-2.5 sm:p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                  isSelected ? dayStyle.cardSelected : dayStyle.cardBase
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <div className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE] flex items-center gap-1.5 min-w-0">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                <span className={`h-1 w-full absolute top-0 left-0 ${dayStyle.bar}`} />
+                <div className="flex items-center justify-between gap-1 pt-0.5">
+                  <div
+                    className={`text-xs font-bold flex items-center gap-1.5 min-w-0 ${
+                      isSelected ? dayStyle.titleSelected : 'text-[#332F2B] dark:text-[#F0E8DE]'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dayStyle.dot}`} />
                     <span className="sm:hidden truncate">{DAY_GROUP_LABELS[group].shortDays}</span>
                     <span className="hidden sm:inline truncate">{group}</span>
                   </div>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold font-stat shrink-0 ${
                       groupShifts.length > 0
-                        ? 'bg-[#F1F5EE] dark:bg-[#182414] text-[#455436] dark:text-[#B2D898] border border-[#C5D3B8] dark:border-[#3A4D2F]'
-                        : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C] border border-[#E6D7C3] dark:border-[#383028]'
+                        ? dayStyle.badgeFilled
+                        : 'bg-white/80 dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C] border border-[#E6D7C3] dark:border-[#383028]'
                     }`}
                   >
                     {groupShifts.length}
@@ -2582,7 +2692,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         </div>
 
         {/* Selected Day Summary Strip */}
-        <div className="px-3.5 py-2.5 rounded-xl bg-[#FAF5EE] dark:bg-[#221D18] border border-[#E6D7C3] dark:border-[#383028] flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div
+          className={`px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+            (DAY_GROUP_COLOR_STYLES[dutyScheduleTab] || DAY_GROUP_COLOR_STYLES.Monday).summaryBanner
+          }`}
+        >
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
               {DAY_GROUP_LABELS[dutyScheduleTab].label}
@@ -5272,33 +5386,25 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     const isSelected = dutyScheduleTab === group;
                     const groupShifts = myDutySchedules.filter((s) => isScheduleMatchingDay(s.dayGroup, group));
                     const isTodayGroup = isScheduleMatchingDay(dutyStatus.todayGroup, group);
-                    const dotColor =
-                      group === 'Monday'
-                        ? 'bg-[#A83232]'
-                        : group === 'Tuesday'
-                        ? 'bg-[#E7B84B]'
-                        : group === 'Wednesday'
-                        ? 'bg-[#71865A]'
-                        : group === 'Thursday'
-                        ? 'bg-[#8F4B38]'
-                        : group === 'Friday'
-                        ? 'bg-[#2E5A44]'
-                        : 'bg-[#332F2B]';
+                    const dayStyle = DAY_GROUP_COLOR_STYLES[group] || DAY_GROUP_COLOR_STYLES.Monday;
 
                     return (
                       <button
                         key={group}
                         type="button"
                         onClick={() => setDutyScheduleTab(group)}
-                        className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
-                          isSelected
-                            ? 'bg-white border-[#A83232] shadow-xs ring-1 ring-[#A83232]'
-                            : 'bg-white/70 border-[#D6C3A9] hover:bg-white hover:border-[#A83232]/50'
+                        className={`relative overflow-hidden p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                          isSelected ? dayStyle.cardSelected : dayStyle.cardBase
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <div className="text-xs font-bold text-[#332F2B] flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                        <span className={`h-1 w-full absolute top-0 left-0 ${dayStyle.bar}`} />
+                        <div className="flex items-center justify-between gap-1 pt-0.5">
+                          <div
+                            className={`text-xs font-bold flex items-center gap-1.5 ${
+                              isSelected ? dayStyle.titleSelected : 'text-[#332F2B] dark:text-[#F0E8DE]'
+                            }`}
+                          >
+                            <span className={`w-2 h-2 rounded-full ${dayStyle.dot}`} />
                             {DAY_GROUP_LABELS[group].shortDays}
                             {isTodayGroup && (
                               <span className="px-1 py-0.5 rounded text-[8px] font-bold bg-[#A83232] text-white">
@@ -5309,14 +5415,14 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           <span
                             className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold font-stat shrink-0 ${
                               groupShifts.length > 0
-                                ? 'bg-[#F1F5EE] text-[#455436] border border-[#C5D3B8]'
-                                : 'bg-[#FAF5EE] text-[#6E665E] border border-[#E6D7C3]'
+                                ? dayStyle.badgeFilled
+                                : 'bg-white/80 dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C] border border-[#E6D7C3] dark:border-[#383028]'
                             }`}
                           >
                             {groupShifts.length}
                           </span>
                         </div>
-                        <div className="text-[11px] font-semibold text-[#6E665E]">
+                        <div className="text-[11px] font-semibold text-[#6E665E] dark:text-[#A6998C]">
                           {group}
                         </div>
                       </button>
