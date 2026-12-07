@@ -222,122 +222,29 @@ function playGentleChime(): void {
   }
 }
 
-const DAY_GROUP_COLOR_STYLES: Record<
-  DayGroup,
-  {
-    dot: string;
-    bar: string;
-    cardBase: string;
-    cardSelected: string;
-    titleSelected: string;
-    badgeFilled: string;
-    summaryBanner: string;
-  }
-> = {
-  Monday: {
-    dot: 'bg-[#A83232]',
-    bar: 'bg-[#A83232]',
-    cardBase:
-      'bg-[#FDF5F5] dark:bg-[#261616] border-[#E8C5C5] dark:border-[#5C2A2A] hover:border-[#A83232]/70 hover:bg-[#FCEBEB] dark:hover:bg-[#301B1B]',
-    cardSelected:
-      'bg-gradient-to-br from-[#FCEAEA] to-[#FDF5F5] dark:from-[#381B1B] dark:to-[#291515] border-[#A83232] ring-2 ring-[#A83232]/30 shadow-sm',
-    titleSelected: 'text-[#8E2222] dark:text-[#F5A3A3]',
-    badgeFilled:
-      'bg-[#FDECEC] dark:bg-[#3A1C1C] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD] dark:border-[#6B3030]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#FDF5F5] to-[#FAF5EE] dark:from-[#281818] dark:to-[#221D18] border-[#E8C5C5] dark:border-[#5C2A2A]',
-  },
-  Tuesday: {
-    dot: 'bg-[#D99B26]',
-    bar: 'bg-[#E7B84B]',
-    cardBase:
-      'bg-[#FFFBF0] dark:bg-[#261F0E] border-[#EBD89B] dark:border-[#5C4818] hover:border-[#D99B26]/80 hover:bg-[#FEF4D6] dark:hover:bg-[#302712]',
-    cardSelected:
-      'bg-gradient-to-br from-[#FEF3D1] to-[#FFFBF0] dark:from-[#382C12] dark:to-[#28200E] border-[#D99B26] ring-2 ring-[#E7B84B]/45 shadow-sm',
-    titleSelected: 'text-[#8A5904] dark:text-[#F5D075]',
-    badgeFilled:
-      'bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#8A5904] dark:text-[#F5D075] border border-[#E7B84B]/60 dark:border-[#6B501B]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#FFFBF0] to-[#FAF5EE] dark:from-[#261F0E] dark:to-[#221D18] border-[#EBD89B] dark:border-[#5C4818]',
-  },
-  Wednesday: {
-    dot: 'bg-[#71865A]',
-    bar: 'bg-[#71865A]',
-    cardBase:
-      'bg-[#F4F8F1] dark:bg-[#192316] border-[#C9DAC0] dark:border-[#3A4D2F] hover:border-[#71865A]/80 hover:bg-[#EAF2E4] dark:hover:bg-[#202E1C]',
-    cardSelected:
-      'bg-gradient-to-br from-[#E7F0E0] to-[#F4F8F1] dark:from-[#23341D] dark:to-[#1B2717] border-[#71865A] ring-2 ring-[#71865A]/35 shadow-sm',
-    titleSelected: 'text-[#455436] dark:text-[#B2D898]',
-    badgeFilled:
-      'bg-[#EAF2E4] dark:bg-[#22321C] text-[#455436] dark:text-[#B2D898] border border-[#B9CEAD] dark:border-[#3A4D2F]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#F4F8F1] to-[#FAF5EE] dark:from-[#1B2518] dark:to-[#221D18] border-[#C9DAC0] dark:border-[#3A4D2F]',
-  },
-  Thursday: {
-    dot: 'bg-[#8F4B38]',
-    bar: 'bg-[#8F4B38]',
-    cardBase:
-      'bg-[#FDF6F3] dark:bg-[#251A16] border-[#E7CBC1] dark:border-[#58352A] hover:border-[#8F4B38]/80 hover:bg-[#FAECE6] dark:hover:bg-[#2F211B]',
-    cardSelected:
-      'bg-gradient-to-br from-[#F9E8E1] to-[#FDF6F3] dark:from-[#36221B] dark:to-[#271A15] border-[#8F4B38] ring-2 ring-[#8F4B38]/35 shadow-sm',
-    titleSelected: 'text-[#7A3B2A] dark:text-[#F0B3A2]',
-    badgeFilled:
-      'bg-[#FAEBE5] dark:bg-[#38231C] text-[#7A3B2A] dark:text-[#F0B3A2] border border-[#DFB9AC] dark:border-[#633B2F]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#FDF6F3] to-[#FAF5EE] dark:from-[#261B17] dark:to-[#221D18] border-[#E7CBC1] dark:border-[#58352A]',
-  },
-  Friday: {
-    dot: 'bg-[#2E5A44]',
-    bar: 'bg-[#2E5A44]',
-    cardBase:
-      'bg-[#F1F7F4] dark:bg-[#14231C] border-[#BBD7C8] dark:border-[#2C523F] hover:border-[#2E5A44]/80 hover:bg-[#E4F0EA] dark:hover:bg-[#1A2D24]',
-    cardSelected:
-      'bg-gradient-to-br from-[#DFEEE6] to-[#F1F7F4] dark:from-[#1C3529] dark:to-[#16271F] border-[#2E5A44] ring-2 ring-[#2E5A44]/35 shadow-sm',
-    titleSelected: 'text-[#244736] dark:text-[#92D1B1]',
-    badgeFilled:
-      'bg-[#E4F0EA] dark:bg-[#1C3428] text-[#244736] dark:text-[#92D1B1] border border-[#AECFC0] dark:border-[#2C523F]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#F1F7F4] to-[#FAF5EE] dark:from-[#16251E] dark:to-[#221D18] border-[#BBD7C8] dark:border-[#2C523F]',
-  },
-  Saturday: {
-    dot: 'bg-[#4A6FA5]',
-    bar: 'bg-[#4A6FA5]',
-    cardBase:
-      'bg-[#F3F6FA] dark:bg-[#171E28] border-[#C6D3E6] dark:border-[#324259] hover:border-[#4A6FA5]/80 hover:bg-[#E7EEF7] dark:hover:bg-[#1E2735]',
-    cardSelected:
-      'bg-gradient-to-br from-[#E3ECF7] to-[#F3F6FA] dark:from-[#212D3F] dark:to-[#18212E] border-[#4A6FA5] ring-2 ring-[#4A6FA5]/35 shadow-sm',
-    titleSelected: 'text-[#355482] dark:text-[#A8C6F0]',
-    badgeFilled:
-      'bg-[#E7EEF7] dark:bg-[#222E40] text-[#355482] dark:text-[#A8C6F0] border border-[#B8C9E0] dark:border-[#324259]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#F3F6FA] to-[#FAF5EE] dark:from-[#18202B] dark:to-[#221D18] border-[#C6D3E6] dark:border-[#324259]',
-  },
-  MWF: {
-    dot: 'bg-[#A83232]',
-    bar: 'bg-[#A83232]',
-    cardBase:
-      'bg-[#FDF5F5] dark:bg-[#261616] border-[#E8C5C5] dark:border-[#5C2A2A] hover:border-[#A83232]/70 hover:bg-[#FCEBEB] dark:hover:bg-[#301B1B]',
-    cardSelected:
-      'bg-gradient-to-br from-[#FCEAEA] to-[#FDF5F5] dark:from-[#381B1B] dark:to-[#291515] border-[#A83232] ring-2 ring-[#A83232]/30 shadow-sm',
-    titleSelected: 'text-[#8E2222] dark:text-[#F5A3A3]',
-    badgeFilled:
-      'bg-[#FDECEC] dark:bg-[#3A1C1C] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD] dark:border-[#6B3030]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#FDF5F5] to-[#FAF5EE] dark:from-[#281818] dark:to-[#221D18] border-[#E8C5C5] dark:border-[#5C2A2A]',
-  },
-  TTh: {
-    dot: 'bg-[#D99B26]',
-    bar: 'bg-[#E7B84B]',
-    cardBase:
-      'bg-[#FFFBF0] dark:bg-[#261F0E] border-[#EBD89B] dark:border-[#5C4818] hover:border-[#D99B26]/80 hover:bg-[#FEF4D6] dark:hover:bg-[#302712]',
-    cardSelected:
-      'bg-gradient-to-br from-[#FEF3D1] to-[#FFFBF0] dark:from-[#382C12] dark:to-[#28200E] border-[#D99B26] ring-2 ring-[#E7B84B]/45 shadow-sm',
-    titleSelected: 'text-[#8A5904] dark:text-[#F5D075]',
-    badgeFilled:
-      'bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#8A5904] dark:text-[#F5D075] border border-[#E7B84B]/60 dark:border-[#6B501B]',
-    summaryBanner:
-      'bg-gradient-to-r from-[#FFFBF0] to-[#FAF5EE] dark:from-[#261F0E] dark:to-[#221D18] border-[#EBD89B] dark:border-[#5C4818]',
-  },
+const TUESDAY_YELLOW_DAY_STYLE = {
+  dot: 'bg-[#D99B26]',
+  bar: 'bg-[#E7B84B]',
+  cardBase:
+    'bg-[#FFFBF0] dark:bg-[#261F0E] border-[#EBD89B] dark:border-[#5C4818] hover:border-[#D99B26]/80 hover:bg-[#FEF4D6] dark:hover:bg-[#302712]',
+  cardSelected:
+    'bg-gradient-to-br from-[#FEF3D1] to-[#FFFBF0] dark:from-[#382C12] dark:to-[#28200E] border-[#D99B26] ring-2 ring-[#E7B84B]/45 shadow-sm',
+  titleSelected: 'text-[#8A5904] dark:text-[#F5D075]',
+  badgeFilled:
+    'bg-[#FEF3C7] dark:bg-[#3A2B12] text-[#8A5904] dark:text-[#F5D075] border border-[#E7B84B]/60 dark:border-[#6B501B]',
+  summaryBanner:
+    'bg-gradient-to-r from-[#FFFBF0] to-[#FAF5EE] dark:from-[#261F0E] dark:to-[#221D18] border-[#EBD89B] dark:border-[#5C4818]',
+};
+
+const DAY_GROUP_COLOR_STYLES: Record<DayGroup, typeof TUESDAY_YELLOW_DAY_STYLE> = {
+  Monday: TUESDAY_YELLOW_DAY_STYLE,
+  Tuesday: TUESDAY_YELLOW_DAY_STYLE,
+  Wednesday: TUESDAY_YELLOW_DAY_STYLE,
+  Thursday: TUESDAY_YELLOW_DAY_STYLE,
+  Friday: TUESDAY_YELLOW_DAY_STYLE,
+  Saturday: TUESDAY_YELLOW_DAY_STYLE,
+  MWF: TUESDAY_YELLOW_DAY_STYLE,
+  TTh: TUESDAY_YELLOW_DAY_STYLE,
 };
 
 export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
