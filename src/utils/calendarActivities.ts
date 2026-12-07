@@ -139,141 +139,290 @@ const INITIAL_DELETED_BLACKLIST = [
 
 export const CALENDAR_DOM_EVENT = 'lirc-calendar-updated';
 
-/**
- * Broadcasts a calendar update or deletion across all active components (same tab and cross-tab).
- */
-export function broadcastCalendarChange(type: 'UPDATE' | 'DELETE', payload?: any) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.dispatchEvent(
-      new CustomEvent(CALENDAR_DOM_EVENT, { detail: { type, payload, timestamp: Date.now() } })
-    );
-  } catch {
-    // ignore if unsupported
+let sharedCalendarChannel: ReturnType<SupabaseClient['channel']> | null = null;
+const calendarSubscribers = new Set<
+  (
+    activities: CalendarActivity[],
+    closedDays?: number[],
+    hourClosures?: TemporaryHourClosure[]
+  ) => void
+>();
+let sharedCalendarPollTimer: ReturnType<typeof setInterval> | null = null;
+let sharedCalendarWindowListenersBound = false;
+let sharedCalendarSupabaseRef: SupabaseClient | null = null;
+
+function applyBroadcastPayloadSnapshot(payload: any) {
+  if (!payload || typeof payload !== 'object') return;
+  if (payload.activity && typeof payload.activity === 'object') {
+    const act = payload.activity as CalendarActivity;
+    if (act.id) {
+      unrecordDeletedActivityKey(
+        act.id,
+        act.carrierId,
+        act.title?.trim().toLowerCase(),
+        act.title && act.date ? `${act.title.trim().toLowerCase()}::${act.date}` : undefined
+      );
+    }
   }
-  try {
-    const bc = new BroadcastChannel(CALENDAR_BROADCAST_CHANNEL);
-    bc.postMessage({ type, payload, timestamp: Date.now() });
-    bc.close();
-  } catch {
-    // ignore if unsupported
+  if (Array.isArray(payload.activities)) {
+    const acts = payload.activities as CalendarActivity[];
+    acts.forEach((a) => {
+      if (a?.id) {
+        unrecordDeletedActivityKey(
+          a.id,
+          a.carrierId,
+          a.title?.trim().toLowerCase(),
+          a.title && a.date ? `${a.title.trim().toLowerCase()}::${a.date}` : undefined
+        );
+      }
+    });
+    syncLocalStorage(acts);
+  }
+  if (Array.isArray(payload.closedDaysOfWeek)) {
+    syncClosedDaysLocalStorage(payload.closedDaysOfWeek);
+  }
+  if (Array.isArray(payload.temporaryHourClosures)) {
+    syncTemporaryHourClosuresLocalStorage(payload.temporaryHourClosures);
   }
 }
 
+async function refreshCalendarAndNotifyAll(supabase: SupabaseClient) {
+  try {
+    const [fresh, freshClosed, freshHours] = await Promise.all([
+      fetchCalendarActivities(supabase),
+      fetchClosedDaysOfWeek(supabase),
+      fetchTemporaryHourClosures(supabase),
+    ]);
+    calendarSubscribers.forEach((cb) => {
+      try {
+        cb(fresh, freshClosed, freshHours);
+      } catch {
+        // isolate callback failures
+      }
+    });
+  } catch {
+    // ignore transient offline fetch failures
+  }
+}
+
+function notifySubscribersFromCache(payload?: any) {
+  applyBroadcastPayloadSnapshot(payload);
+  let cachedActs: CalendarActivity[] = [];
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(CALENDAR_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) cachedActs = parsed;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  const cachedClosed = getClosedDaysOfWeekFromCache();
+  const cachedHours = getTemporaryHourClosuresFromCache();
+  calendarSubscribers.forEach((cb) => {
+    try {
+      cb(cachedActs, cachedClosed, cachedHours);
+    } catch {
+      // isolate callback failures
+    }
+  });
+}
+
+function ensureSharedCalendarChannel(supabase: SupabaseClient) {
+  sharedCalendarSupabaseRef = supabase;
+  const state = (sharedCalendarChannel as any)?.state;
+  if (!sharedCalendarChannel || state === 'closed' || state === 'errored') {
+    sharedCalendarChannel = supabase
+      .channel(CALENDAR_BROADCAST_CHANNEL)
+      .on('broadcast', { event: 'calendar_changed' }, (event) => {
+        notifySubscribersFromCache(event?.payload?.payload);
+        void refreshCalendarAndNotifyAll(supabase);
+      })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'calendar_activities' },
+        () => {
+          void refreshCalendarAndNotifyAll(supabase);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'calendar_closed_weekdays' },
+        () => {
+          void refreshCalendarAndNotifyAll(supabase);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'calendar_temporary_hour_closures' },
+        () => {
+          void refreshCalendarAndNotifyAll(supabase);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'user_profiles' },
+        (payload) => {
+          const row = (payload?.new || payload?.old) as any;
+          const fn = typeof row?.full_name === 'string' ? row.full_name : '';
+          const sc = typeof row?.staff_code === 'string' ? row.staff_code : '';
+          const un = typeof row?.username === 'string' ? row.username : '';
+          if (
+            un === CALENDAR_REGISTRY_USERNAME ||
+            fn.startsWith(CALENDAR_CARRIER_PREFIX) ||
+            sc.startsWith(CALENDAR_STAFF_CODE_PREFIX)
+          ) {
+            void refreshCalendarAndNotifyAll(supabase);
+          }
+        }
+      )
+      .subscribe();
+  }
+  return sharedCalendarChannel;
+}
+
+/**
+ * Broadcasts a calendar update or deletion across same-tab listeners, cross-tab BroadcastChannel,
+ * and cross-device Supabase Realtime Broadcast.
+ */
+export function broadcastCalendarChange(
+  type: 'UPDATE' | 'DELETE',
+  payload?: any,
+  supabase?: SupabaseClient | null
+) {
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(
+        new CustomEvent(CALENDAR_DOM_EVENT, { detail: { type, payload, timestamp: Date.now() } })
+      );
+    } catch {
+      // ignore if unsupported
+    }
+    try {
+      const bc = new BroadcastChannel(CALENDAR_BROADCAST_CHANNEL);
+      bc.postMessage({ type, payload, timestamp: Date.now() });
+      bc.close();
+    } catch {
+      // ignore if unsupported
+    }
+  }
+
+  const client = supabase || sharedCalendarSupabaseRef;
+  if (client) {
+    try {
+      const ch = ensureSharedCalendarChannel(client);
+      if (ch.state === 'joined') {
+        void ch.send({
+          type: 'broadcast',
+          event: 'calendar_changed',
+          payload: { type, payload, timestamp: Date.now() },
+        });
+      } else {
+        setTimeout(() => {
+          if (ch.state === 'joined') {
+            void ch.send({
+              type: 'broadcast',
+              event: 'calendar_changed',
+              payload: { type, payload, timestamp: Date.now() },
+            });
+          }
+        }, 600);
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+let calendarBc: BroadcastChannel | null = null;
+let calendarStorageListener: ((e: StorageEvent) => void) | null = null;
+let calendarFocusOnlineListener: (() => void) | null = null;
+let calendarDomListener: ((e: Event) => void) | null = null;
+
 /**
  * Subscribes to real-time calendar updates across:
- * 1. Supabase Postgres Realtime (WebSockets on `calendar_activities` and `user_profiles`)
- * 2. Cross-tab BroadcastChannel (instant < 5ms sync across tabs)
- * 3. Browser StorageEvent (synchronizing local cache changes)
- * 4. Window Focus event (re-sync when switching back into the application)
+ * 1. Supabase Postgres Realtime (WebSockets on calendar tables + registry carriers)
+ * 2. Supabase Realtime Broadcast (cross-device live sync)
+ * 3. Cross-tab BroadcastChannel (instant < 5ms sync across tabs)
+ * 4. Browser StorageEvent, Window Focus/Online, and 20s periodic reconciliation
  */
 export function subscribeToCalendarChanges(
   supabase: SupabaseClient,
   onChange: (activities: CalendarActivity[], closedDays?: number[], hourClosures?: TemporaryHourClosure[]) => void
 ): () => void {
-  let isMounted = true;
+  calendarSubscribers.add(onChange);
+  ensureSharedCalendarChannel(supabase);
 
-  const refresh = async () => {
-    if (!isMounted) return;
+  if (!sharedCalendarWindowListenersBound && typeof window !== 'undefined') {
+    sharedCalendarWindowListenersBound = true;
     try {
-      const [fresh, freshClosed, freshHours] = await Promise.all([
-        fetchCalendarActivities(supabase),
-        fetchClosedDaysOfWeek(supabase),
-        fetchTemporaryHourClosures(supabase),
-      ]);
-      if (!isMounted) return;
-      onChange(fresh, freshClosed, freshHours);
+      calendarBc = new BroadcastChannel(CALENDAR_BROADCAST_CHANNEL);
+      calendarBc.onmessage = (event) => {
+        notifySubscribersFromCache(event?.data?.payload);
+        void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
+      };
     } catch {
       // ignore
     }
-  };
 
-  // 1. Supabase Postgres Realtime channel
-  const channel = supabase
-    .channel(`calendar-sync-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'calendar_activities' },
-      () => {
-        refresh();
+    calendarStorageListener = (e: StorageEvent) => {
+      if (
+        e.key === CALENDAR_STORAGE_KEY ||
+        e.key === CALENDAR_DELETED_KEY ||
+        e.key === CLOSED_WEEKDAYS_STORAGE_KEY ||
+        e.key === TEMPORARY_HOUR_CLOSURES_STORAGE_KEY
+      ) {
+        void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
       }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'calendar_closed_weekdays' },
-      () => {
-        refresh();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'calendar_temporary_hour_closures' },
-      () => {
-        refresh();
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'user_profiles' },
-      (payload) => {
-        const row = (payload?.new || payload?.old) as any;
-        const fn = typeof row?.full_name === 'string' ? row.full_name : '';
-        const sc = typeof row?.staff_code === 'string' ? row.staff_code : '';
-        const un = typeof row?.username === 'string' ? row.username : '';
-        if (
-          un === CALENDAR_REGISTRY_USERNAME ||
-          fn.startsWith(CALENDAR_CARRIER_PREFIX) ||
-          sc.startsWith(CALENDAR_STAFF_CODE_PREFIX)
-        ) {
-          refresh();
-        }
-      }
-    )
-    .subscribe();
-
-  // 2. Cross-tab BroadcastChannel
-  let bc: BroadcastChannel | null = null;
-  try {
-    bc = new BroadcastChannel(CALENDAR_BROADCAST_CHANNEL);
-    bc.onmessage = () => {
-      refresh();
     };
-  } catch {
-    // ignore
+    window.addEventListener('storage', calendarStorageListener);
+
+    calendarFocusOnlineListener = () => {
+      void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
+    };
+    window.addEventListener('focus', calendarFocusOnlineListener);
+    window.addEventListener('online', calendarFocusOnlineListener);
+
+    calendarDomListener = () => {
+      void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
+    };
+    window.addEventListener(CALENDAR_DOM_EVENT, calendarDomListener);
+
+    sharedCalendarPollTimer = setInterval(() => {
+      if (calendarSubscribers.size > 0) {
+        void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
+      }
+    }, 20000);
   }
 
-  // 3. Storage event listener (fires in other tabs of same origin)
-  const handleStorage = (e: StorageEvent) => {
-    if (
-      e.key === CALENDAR_STORAGE_KEY ||
-      e.key === CALENDAR_DELETED_KEY ||
-      e.key === CLOSED_WEEKDAYS_STORAGE_KEY ||
-      e.key === TEMPORARY_HOUR_CLOSURES_STORAGE_KEY
-    ) {
-      refresh();
-    }
-  };
-  window.addEventListener('storage', handleStorage);
-
-  // 4. Window focus listener (re-sync whenever user switches back to this tab)
-  const handleFocus = () => {
-    refresh();
-  };
-  window.addEventListener('focus', handleFocus);
-
-  // 5. Same-tab CustomEvent listener (BroadcastChannel only notifies other tabs)
-  const handleDomEvent = () => {
-    refresh();
-  };
-  window.addEventListener(CALENDAR_DOM_EVENT, handleDomEvent);
-
   return () => {
-    isMounted = false;
-    supabase.removeChannel(channel);
-    bc?.close();
-    window.removeEventListener('storage', handleStorage);
-    window.removeEventListener('focus', handleFocus);
-    window.removeEventListener(CALENDAR_DOM_EVENT, handleDomEvent);
+    calendarSubscribers.delete(onChange);
+    if (calendarSubscribers.size === 0) {
+      if (sharedCalendarChannel) {
+        void supabase.removeChannel(sharedCalendarChannel);
+        sharedCalendarChannel = null;
+      }
+      if (sharedCalendarPollTimer) {
+        clearInterval(sharedCalendarPollTimer);
+        sharedCalendarPollTimer = null;
+      }
+      calendarBc?.close();
+      calendarBc = null;
+      if (typeof window !== 'undefined') {
+        if (calendarStorageListener) window.removeEventListener('storage', calendarStorageListener);
+        if (calendarFocusOnlineListener) {
+          window.removeEventListener('focus', calendarFocusOnlineListener);
+          window.removeEventListener('online', calendarFocusOnlineListener);
+        }
+        if (calendarDomListener) window.removeEventListener(CALENDAR_DOM_EVENT, calendarDomListener);
+      }
+      calendarStorageListener = null;
+      calendarFocusOnlineListener = null;
+      calendarDomListener = null;
+      sharedCalendarWindowListenersBound = false;
+    }
   };
 }
 
@@ -680,9 +829,11 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
       .select('*')
       .order('activity_date', { ascending: false });
 
-    if (!error && Array.isArray(data)) {
+    if (!error && Array.isArray(data) && data.length > 0) {
+      const seedBlacklist = new Set(INITIAL_DELETED_BLACKLIST.map((k) => k.trim().toLowerCase()));
       const itemsMap = new Map<string, CalendarActivity>();
       data.forEach((row: any) => {
+        const titleLower = (row.title || '').trim().toLowerCase();
         const item: CalendarActivity = {
           id: String(row.id),
           carrierId: String(row.id),
@@ -695,7 +846,11 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
           createdAt: row.created_at || new Date().toISOString(),
           createdBy: row.created_by_name || 'Librarian',
         };
-        if (!isDeleted(item)) {
+        const isBlacklisted =
+          deletedKeys.has(item.id.toLowerCase()) ||
+          seedBlacklist.has(titleLower) ||
+          seedBlacklist.has(`${titleLower}::${item.date}`);
+        if (!isBlacklisted) {
           itemsMap.set(item.id, item);
         }
       });
@@ -909,6 +1064,7 @@ export async function persistCalendarActivity(
         activities: updatedList,
         deletedKeys: Array.from(getDeletedActivityKeys()),
         closedDaysOfWeek: getClosedDaysOfWeekFromCache(),
+        temporaryHourClosures: getTemporaryHourClosuresFromCache(),
         updatedAt: new Date().toISOString(),
       });
 
@@ -998,8 +1154,8 @@ export async function persistCalendarActivity(
     void syncLegacyCarriers();
   }
 
-  // 4. Broadcast real-time change across tabs and windows
-  broadcastCalendarChange('UPDATE', savedItem);
+  // 4. Broadcast real-time change across tabs, windows, and connected Student Assistant devices
+  broadcastCalendarChange('UPDATE', { activity: savedItem, activities: updatedList }, supabase);
 
   return savedItem;
 }
@@ -1129,6 +1285,8 @@ export async function removeCalendarActivity(
       const registryPayload = JSON.stringify({
         activities: remainingList,
         deletedKeys: Array.from(getDeletedActivityKeys()),
+        closedDaysOfWeek: getClosedDaysOfWeekFromCache(),
+        temporaryHourClosures: getTemporaryHourClosuresFromCache(),
         updatedAt: new Date().toISOString(),
       });
 
@@ -1187,8 +1345,8 @@ export async function removeCalendarActivity(
     }
   })();
 
-  // 5. Broadcast real-time change across tabs and windows
-  broadcastCalendarChange('DELETE', { id, carrierId, title, date });
+  // 5. Broadcast real-time change across tabs, windows, and connected Student Assistant devices
+  broadcastCalendarChange('DELETE', { id, carrierId, title, date, activities: remainingList }, supabase);
 }
 
 /**
@@ -1326,9 +1484,9 @@ export async function toggleClosedDayOfWeek(
     ? Array.from(new Set([...currentDays, dayOfWeek])).sort((a, b) => a - b)
     : currentDays.filter((d) => d !== dayOfWeek).sort((a, b) => a - b);
 
-  // 2. Optimistic local cache & cross-tab BroadcastChannel update
+  // 2. Optimistic local cache, cross-tab & cross-device Supabase Realtime broadcast
   syncClosedDaysLocalStorage(nextDays);
-  broadcastCalendarChange('UPDATE', { closedDaysOfWeek: nextDays });
+  broadcastCalendarChange('UPDATE', { closedDaysOfWeek: nextDays }, supabase);
 
   // 3. Try stored procedure RPC toggle_calendar_closed_weekday
   let rpcSuccess = false;
@@ -1527,8 +1685,8 @@ export async function saveTemporaryHourClosure(
   // 1. Sync localStorage
   syncTemporaryHourClosuresLocalStorage(updatedList);
 
-  // 2. Broadcast across tabs
-  broadcastCalendarChange('UPDATE', { temporaryHourClosures: updatedList });
+  // 2. Broadcast across tabs & devices
+  broadcastCalendarChange('UPDATE', { temporaryHourClosures: updatedList }, supabase);
 
   // 3. Try upserting to native table
   try {
@@ -1617,7 +1775,7 @@ export async function deleteTemporaryHourClosure(
   const updatedList = current.filter((c) => c.id !== id);
 
   syncTemporaryHourClosuresLocalStorage(updatedList);
-  broadcastCalendarChange('UPDATE', { temporaryHourClosures: updatedList });
+  broadcastCalendarChange('UPDATE', { temporaryHourClosures: updatedList }, supabase);
 
   try {
     await supabase.from('calendar_temporary_hour_closures').delete().eq('id', id);
