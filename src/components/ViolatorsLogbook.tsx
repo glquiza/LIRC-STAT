@@ -24,8 +24,6 @@ import {
   Trash2,
   User,
   UserCheck,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -621,49 +619,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
         <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-medium flex items-center gap-2.5 animate-fade-in shadow-sm">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>{formSuccess}</span>
-        </div>
-      )}
-
-      {/* Offline & Sync Status Banner */}
-      {(!syncStatus.isOnline || syncStatus.pendingViolationsCount > 0) && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs font-medium flex flex-wrap items-center justify-between gap-2.5 shadow-sm ${
-            !syncStatus.isOnline
-              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-[#F3CE75]'
-              : 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] text-[#7D5B06] dark:text-[#F5D075]'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {!syncStatus.isOnline ? (
-              <WifiOff className="w-4 h-4 shrink-0" />
-            ) : syncStatus.isSyncing ? (
-              <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
-            ) : (
-              <Wifi className="w-4 h-4 shrink-0" />
-            )}
-            <span>
-              {!syncStatus.isOnline
-                ? `Offline Mode Active — New violations, timer actions, and removals are saved locally${
-                    syncStatus.pendingViolationsCount > 0
-                      ? ` (${syncStatus.pendingViolationsCount} waiting to sync)`
-                      : ''
-                  } and will auto-sync upon reconnect.`
-                : syncStatus.isSyncing
-                ? `Synchronizing ${syncStatus.pendingViolationsCount} queued logbook update(s)...`
-                : `${syncStatus.pendingViolationsCount} local violation change(s) waiting to synchronize with central database.`}
-            </span>
-          </div>
-          {syncStatus.isOnline && syncStatus.pendingViolationsCount > 0 && (
-            <button
-              type="button"
-              disabled={syncStatus.isSyncing}
-              onClick={() => syncAllOfflineQueues(supabase).then(() => loadData())}
-              className="px-3 py-1.5 rounded-lg bg-[#A83232] hover:bg-[#8E2828] text-white text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3 h-3 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
-              <span>Sync Now</span>
-            </button>
-          )}
         </div>
       )}
 

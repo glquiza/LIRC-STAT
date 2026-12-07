@@ -3005,69 +3005,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         </div>
       )}
 
-      {/* Global Offline & Synchronization Status Banner */}
-      {(!syncStatus.isOnline || syncStatus.totalPendingCount > 0 || syncConflicts.length > 0) && (
+      {/* Non-destructive Conflict Resolution Cards (never overwrites silently) */}
+      {syncConflicts.length > 0 && (
         <div className="mb-4 space-y-2.5 animate-literary-fade">
-          {(!syncStatus.isOnline || syncStatus.totalPendingCount > 0) && (
-            <div
-              className={`px-4 py-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-2xs ${
-                !syncStatus.isOnline
-                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-[#F3CE75]'
-                  : syncConflicts.length > 0 && syncStatus.totalPendingCount === syncConflicts.length
-                  ? 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232]/40 text-[#A83232] dark:text-[#F5A3A3]'
-                  : 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] text-[#7D5B06] dark:text-[#F5D075]'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {!syncStatus.isOnline ? (
-                  <WifiOff className="w-4 h-4 shrink-0" />
-                ) : syncStatus.isSyncing ? (
-                  <RefreshCw className="w-4 h-4 animate-spin shrink-0" />
-                ) : (
-                  <Wifi className="w-4 h-4 shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <div className="font-bold">
-                    {!syncStatus.isOnline
-                      ? 'Offline Mode — Device Storage Active'
-                      : syncStatus.isSyncing
-                      ? 'Synchronizing Offline Records...'
-                      : `${syncStatus.totalPendingCount} Local Change(s) Waiting to Synchronize`}
-                  </div>
-                  <div className="text-[11px] opacity-90">
-                    {!syncStatus.isOnline
-                      ? `You can continue entering areas, logging student/faculty counts, and managing the Violators Logbook. ${
-                          syncStatus.totalPendingCount > 0
-                            ? `${syncStatus.totalPendingCount} entry/entries are stored locally and will auto-sync on reconnect.`
-                            : 'All new entries are saved locally and auto-sync upon reconnection.'
-                        }`
-                      : `Pending: ${syncStatus.pendingOccupancyCount} occupancy, ${syncStatus.pendingViolationsCount} violator(s)${
-                          syncStatus.conflictOccupancyCount > 0
-                            ? `, ${syncStatus.conflictOccupancyCount} conflict(s)`
-                            : ''
-                        }. Original dates, timestamps, and staff info are preserved.`}
-                  </div>
-                </div>
-              </div>
-
-              {syncStatus.isOnline &&
-                (syncStatus.pendingOccupancyCount > 0 ||
-                  syncStatus.pendingViolationsCount > 0 ||
-                  syncStatus.pendingExitsCount > 0) && (
-                  <button
-                    type="button"
-                    disabled={syncStatus.isSyncing}
-                    onClick={() => void runAutoSync(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-[#A83232] hover:bg-[#8E2828] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncStatus.isSyncing ? 'animate-spin' : ''}`} />
-                    <span>Sync Now</span>
-                  </button>
-                )}
-            </div>
-          )}
-
-          {/* Non-destructive Conflict Resolution Cards (never overwrites silently) */}
           {syncConflicts.map((conflict) => (
             <div
               key={conflict.clientId}
