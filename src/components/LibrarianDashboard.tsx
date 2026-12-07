@@ -1231,10 +1231,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                   .filter((s) => s.areaId === area.id && isScheduleMatchingDay(s.dayGroup, todayDayGroup))
                   .sort((a, b) => a.startTime.localeCompare(b.startTime));
 
-                const scheduledNowAssistants = todaySchedulesForArea.filter(
-                  (s) => currentClockHHMM >= s.startTime && currentClockHHMM < s.endTime
-                );
-
                 let totalCoveredHours = 0;
                 todaySchedulesForArea.forEach((s) => {
                   const [sh, sm] = (s.startTime || '08:00').split(':').map(Number);
@@ -1289,29 +1285,6 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
                             </div>
                             <span className="text-[10px] uppercase font-bold text-[#71865A] dark:text-[#B2D898] font-stat shrink-0 ml-1.5 bg-white dark:bg-[#1A1613] px-1.5 py-0.5 rounded border border-[#C5D3B8]">
                               {activeMonitorNames.length > 1 ? `Live (${activeMonitorNames.length})` : 'Live'}
-                            </span>
-                          </div>
-                        ) : scheduledNowAssistants.length > 0 ? (
-                          <div className="flex items-center justify-between text-xs font-medium text-[#7D5B06] dark:text-[#E7B84B] bg-[#FEF9EC] dark:bg-[#2A2318] px-3 py-1.5 rounded-xl border border-[#E7B84B]/50 shadow-2xs">
-                            <div className="flex items-center gap-2 truncate min-w-0 flex-1 mr-1.5">
-                              <span className="w-2 h-2 rounded-full bg-[#E7B84B] animate-pulse shrink-0" />
-                              <span className="truncate">
-                                Scheduled On Duty:{' '}
-                                {scheduledNowAssistants.map((a, idx) => (
-                                  <React.Fragment key={a.id || idx}>
-                                    {idx > 0 && <span>, </span>}
-                                    <strong className="text-[#332F2B] dark:text-[#F0E8DE] font-semibold">
-                                      {a.studentAssistantName}
-                                    </strong>{' '}
-                                    <span className="text-[11px] font-normal opacity-85">
-                                      ({formatTimeSlotLabel(a.startTime)} – {formatTimeSlotLabel(a.endTime)})
-                                    </span>
-                                  </React.Fragment>
-                                ))}
-                              </span>
-                            </div>
-                            <span className="text-[10px] uppercase font-bold text-[#7D5B06] dark:text-[#E7B84B] font-stat shrink-0 ml-1.5 bg-white dark:bg-[#1A1613] px-1.5 py-0.5 rounded border border-[#E7B84B]/40">
-                              Assigned Now
                             </span>
                           </div>
                         ) : (
