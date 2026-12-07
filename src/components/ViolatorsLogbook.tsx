@@ -49,6 +49,7 @@ import {
   formatTimerCountdown,
   formatTimerDurationButton,
   formatTimerDurationText,
+  getCachedViolationsImmediate,
   LibraryViolationRecord,
   removeViolation,
   resolveEffectiveTimerStatus,
@@ -69,8 +70,17 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
   profile,
   onRecordCountChange,
 }) => {
-  const [records, setRecords] = useState<LibraryViolationRecord[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [records, setRecords] = useState<LibraryViolationRecord[]>(() =>
+    getCachedViolationsImmediate()
+  );
+  const [loading, setLoading] = useState<boolean>(() => {
+    if (getCachedViolationsImmediate().length > 0) return false;
+    try {
+      return sessionStorage.getItem('lirc_violators_loaded_once') !== '1';
+    } catch {
+      return false;
+    }
+  });
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | TimerStatus>('all');
   const [isExporting, setIsExporting] = useState<boolean>(false);
@@ -131,6 +141,11 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     try {
       const data = await fetchViolations(supabase);
       setRecords(data);
+      try {
+        sessionStorage.setItem('lirc_violators_loaded_once', '1');
+      } catch {
+        // ignore
+      }
     } catch (err) {
       console.error('[ViolatorsLogbook] Load error:', err);
     } finally {
@@ -194,7 +209,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
               },
               supabase
             ).then(() => {
-              loadData();
+              setRecords(getCachedViolationsImmediate());
             });
           }
         }
@@ -240,7 +255,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
           supabase
         );
       }
-      await loadData();
+      setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Play timer error:', err);
     }
@@ -259,7 +274,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
         },
         supabase
       );
-      await loadData();
+      setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Pause timer error:', err);
     }
@@ -289,7 +304,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       );
       setEditingDurationId(null);
       setEditingDurationMinutes('');
-      await loadData();
+      setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Update duration error:', err);
     }
@@ -360,11 +375,11 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       setNotes('');
       setFormSuccess(
         syncStatus.isOnline
-          ? `Violation record logged & synchronized with a ${formatTimerDurationText(durationSeconds)} countdown timer!`
+          ? `Violation record logged with a ${formatTimerDurationText(durationSeconds)} countdown timer!`
           : `Saved locally offline with a ${formatTimerDurationText(durationSeconds)} timer. It will automatically sync once connected.`
       );
       setShowAddModal(false);
-      await loadData();
+      setRecords(getCachedViolationsImmediate());
 
       setTimeout(() => {
         setFormSuccess(null);
@@ -383,7 +398,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     try {
       await removeViolation(recordToDelete.id, supabase, recordToDelete.carrierId);
       setRecordToDelete(null);
-      await loadData();
+      setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Remove error:', err);
     } finally {
