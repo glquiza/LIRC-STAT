@@ -114,6 +114,10 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
 }) => {
   const isLibrarian = profile.role === 'librarian';
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const onActivitiesUpdatedRef = useRef(onActivitiesUpdated);
+  onActivitiesUpdatedRef.current = onActivitiesUpdated;
+  const onClosedDaysUpdatedRef = useRef(onClosedDaysUpdated);
+  onClosedDaysUpdatedRef.current = onClosedDaysUpdated;
   const onHourClosuresUpdatedRef = useRef(onTemporaryHourClosuresUpdated);
   onHourClosuresUpdatedRef.current = onTemporaryHourClosuresUpdated;
 
@@ -185,6 +189,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       setFormMode(null);
       setEditingId(null);
       setFormError(null);
+      setSaving(false);
       if (modalRef.current) {
         gsapPopIn(modalRef.current, { scale: 0.96, duration: 0.28 });
       }
@@ -197,11 +202,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
 
     // Immediately fetch latest authoritative activities, closed weekdays & temporary hour closures upon modal open
     fetchCalendarActivities(supabase).then((fresh) => {
-      onActivitiesUpdated(fresh);
+      onActivitiesUpdatedRef.current(fresh);
     });
     fetchClosedDaysOfWeek(supabase).then((freshClosed) => {
       setClosedDays(freshClosed);
-      onClosedDaysUpdated?.(freshClosed);
+      onClosedDaysUpdatedRef.current?.(freshClosed);
     });
     fetchTemporaryHourClosures(supabase).then((freshHours) => {
       setHourClosures(freshHours);
@@ -210,10 +215,10 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
 
     // Subscribe to cross-tab BroadcastChannel, same-tab events & Supabase Realtime changes
     const unsubscribe = subscribeToCalendarChanges(supabase, (fresh, freshClosed, freshHours) => {
-      onActivitiesUpdated(fresh);
+      onActivitiesUpdatedRef.current(fresh);
       if (freshClosed) {
         setClosedDays(freshClosed);
-        onClosedDaysUpdated?.(freshClosed);
+        onClosedDaysUpdatedRef.current?.(freshClosed);
       }
       if (freshHours) {
         setHourClosures(freshHours);
@@ -224,11 +229,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
     // Safety polling net (every 3.5 seconds while open) to guarantee instant reflection even if socket hiccups
     const pollTimer = setInterval(() => {
       fetchCalendarActivities(supabase).then((fresh) => {
-        onActivitiesUpdated(fresh);
+        onActivitiesUpdatedRef.current(fresh);
       });
       fetchClosedDaysOfWeek(supabase).then((freshClosed) => {
         setClosedDays(freshClosed);
-        onClosedDaysUpdated?.(freshClosed);
+        onClosedDaysUpdatedRef.current?.(freshClosed);
       });
       fetchTemporaryHourClosures(supabase).then((freshHours) => {
         setHourClosures(freshHours);
@@ -240,7 +245,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       unsubscribe();
       clearInterval(pollTimer);
     };
-  }, [isOpen, onActivitiesUpdated, onClosedDaysUpdated]);
+  }, [isOpen]);
 
   // Handler for closing or reopening a specific weekday (Admin only)
   const handleToggleWeekdayClosure = async (dayOfWeek: number, close: boolean) => {
@@ -456,6 +461,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
     setStartTime('10:00');
     setEndTime('12:00');
     setFormError(null);
+    setSaving(false);
   };
 
   // Open Edit Form (Librarian only)
@@ -470,18 +476,20 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
     setStartTime(item.startTime || '10:00');
     setEndTime(item.endTime || '12:00');
     setFormError(null);
+    setSaving(false);
   };
 
   const handleCancelForm = () => {
     setFormMode(null);
     setEditingId(null);
     setFormError(null);
+    setSaving(false);
   };
 
   // Save Activity Form Submission (Librarian only)
   const handleSaveActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isLibrarian) return;
+    if (!isLibrarian || saving) return;
     setFormError(null);
 
     const cleanTitle = title.trim();
@@ -534,7 +542,6 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         : [saved, ...activities.filter((a) => a.id !== saved.id)];
 
       nextList.sort((a, b) => b.date.localeCompare(a.date));
-      onActivitiesUpdated(nextList);
 
       // Keep focus on the date just saved
       setSelectedDate(formDate);
@@ -544,6 +551,13 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
 
       setFormMode(null);
       setEditingId(null);
+      onActivitiesUpdatedRef.current(nextList);
+      onNotify?.(
+        'success',
+        editingId
+          ? `Updated calendar suspension: "${saved.title}"`
+          : `Declared class suspension: "${saved.title}"`
+      );
     } catch (err: any) {
       setFormError(err.message || 'Failed to save calendar activity. Please try again.');
     } finally {
@@ -576,7 +590,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
         }
         return true;
       });
-      onActivitiesUpdated(nextList);
+      onActivitiesUpdatedRef.current(nextList);
 
       await removeCalendarActivity(supabase, item);
 
@@ -1073,10 +1087,11 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                             type="text"
                             required
                             autoFocus
+                            disabled={saving}
                             value={title}
                             onChange={(e) => setTitle(e.target.value)}
                             placeholder="e.g. University Convocation, Typhoon Suspension"
-                            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#181411] border border-[#E6D7C3] dark:border-[#42382F] text-xs text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232]"
+                            className="w-full h-9 px-3 rounded-xl bg-white dark:bg-[#181411] border border-[#E6D7C3] dark:border-[#42382F] text-xs text-[#332F2B] dark:text-[#F0E8DE] focus:outline-none focus:ring-2 focus:ring-[#A83232]/20 focus:border-[#A83232] disabled:opacity-60"
                           />
                         </div>
 
@@ -1088,6 +1103,7 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
                           <input
                             type="date"
                             required
+                            disabled={saving}
                             value={formDate}
                             onChange={(e) => {
                               const val = e.target.value;

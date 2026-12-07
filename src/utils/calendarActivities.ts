@@ -215,8 +215,18 @@ export function subscribeToCalendarChanges(
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'user_profiles' },
-      () => {
-        refresh();
+      (payload) => {
+        const row = (payload?.new || payload?.old) as any;
+        const fn = typeof row?.full_name === 'string' ? row.full_name : '';
+        const sc = typeof row?.staff_code === 'string' ? row.staff_code : '';
+        const un = typeof row?.username === 'string' ? row.username : '';
+        if (
+          un === CALENDAR_REGISTRY_USERNAME ||
+          fn.startsWith(CALENDAR_CARRIER_PREFIX) ||
+          sc.startsWith(CALENDAR_STAFF_CODE_PREFIX)
+        ) {
+          refresh();
+        }
       }
     )
     .subscribe();
@@ -670,7 +680,7 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
       .select('*')
       .order('activity_date', { ascending: false });
 
-    if (!error && Array.isArray(data) && data.length > 0) {
+    if (!error && Array.isArray(data)) {
       const itemsMap = new Map<string, CalendarActivity>();
       data.forEach((row: any) => {
         const item: CalendarActivity = {
@@ -800,6 +810,7 @@ export async function persistCalendarActivity(
   }
 
   let savedItem = { ...activity };
+  let nativePersisted = false;
 
   // Un-record from deleted keys if re-creating or editing
   unrecordDeletedActivityKey(
@@ -808,6 +819,12 @@ export async function persistCalendarActivity(
     activity.title.trim().toLowerCase(),
     `${activity.title.trim().toLowerCase()}::${activity.date}`
   );
+
+  const withRaceTimeout = <T,>(promise: PromiseLike<T>, ms = 6000): Promise<T | null> =>
+    Promise.race([
+      Promise.resolve(promise),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+    ]);
 
   // 1. Try native table insert/update if exists
   try {
@@ -823,37 +840,43 @@ export async function persistCalendarActivity(
     };
 
     if (activity.carrierId && !activity.carrierId.startsWith('cal_')) {
-      const { data, error } = await supabase
-        .from('calendar_activities')
-        .update(tablePayload)
-        .eq('id', activity.carrierId)
-        .select()
-        .single();
-      if (!error && data) {
-        savedItem.carrierId = String(data.id);
+      const res = await withRaceTimeout(
+        supabase
+          .from('calendar_activities')
+          .update(tablePayload)
+          .eq('id', activity.carrierId)
+          .select()
+          .single()
+      );
+      if (res && !res.error && res.data) {
+        savedItem.carrierId = String(res.data.id);
+        nativePersisted = true;
       }
     } else {
-      const { data, error } = await supabase
-        .from('calendar_activities')
-        .insert(tablePayload)
-        .select()
-        .single();
-      if (!error && data) {
-        savedItem.id = String(data.id);
-        savedItem.carrierId = String(data.id);
+      const res = await withRaceTimeout(
+        supabase
+          .from('calendar_activities')
+          .insert(tablePayload)
+          .select()
+          .single()
+      );
+      if (res && !res.error && res.data) {
+        savedItem.id = String(res.data.id);
+        savedItem.carrierId = String(res.data.id);
+        nativePersisted = true;
       }
     }
   } catch {
     // Fall back to carrier in user_profiles
   }
 
-  // 2. Update local storage cache
+  // 2. Update local storage cache immediately
   let updatedList: CalendarActivity[] = [];
   if (typeof window !== 'undefined') {
     try {
       const saved = localStorage.getItem(CALENDAR_STORAGE_KEY);
       const list: CalendarActivity[] = saved ? JSON.parse(saved) : [];
-      const idx = list.findIndex((a) => a.id === savedItem.id);
+      const idx = list.findIndex((a) => a.id === savedItem.id || a.id === activity.id);
       if (idx >= 0) {
         list[idx] = savedItem;
       } else {
@@ -868,104 +891,114 @@ export async function persistCalendarActivity(
     updatedList = [savedItem];
   }
 
-  // 3. Sync to Master Registry Carrier in user_profiles
-  try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
-    const registryRow = Array.isArray(dirData)
-      ? dirData.find(
-          (r: any) =>
-            r.username === CALENDAR_REGISTRY_USERNAME ||
-            r.full_name === CALENDAR_REGISTRY_FULL_NAME ||
-            r.staff_code === CALENDAR_REGISTRY_STAFF_CODE
-        )
-      : null;
+  // 3. Legacy carrier registry fallback (run in background if native table already persisted)
+  const syncLegacyCarriers = async () => {
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    try {
+      const { data: dirData } = await supabase.rpc('get_login_directory');
+      const registryRow = Array.isArray(dirData)
+        ? dirData.find(
+            (r: any) =>
+              r.username === CALENDAR_REGISTRY_USERNAME ||
+              r.full_name === CALENDAR_REGISTRY_FULL_NAME ||
+              r.staff_code === CALENDAR_REGISTRY_STAFF_CODE
+          )
+        : null;
 
-    const registryPayload = JSON.stringify({
-      activities: updatedList,
-      deletedKeys: Array.from(getDeletedActivityKeys()),
-      closedDaysOfWeek: getClosedDaysOfWeekFromCache(),
-      updatedAt: new Date().toISOString(),
-    });
+      const registryPayload = JSON.stringify({
+        activities: updatedList,
+        deletedKeys: Array.from(getDeletedActivityKeys()),
+        closedDaysOfWeek: getClosedDaysOfWeekFromCache(),
+        updatedAt: new Date().toISOString(),
+      });
 
-    if (registryRow) {
-      await supabase.rpc('admin_update_staff_account', {
-        p_user_id: registryRow.id,
-        p_full_name: CALENDAR_REGISTRY_FULL_NAME,
-        p_username: CALENDAR_REGISTRY_USERNAME,
-        p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
-        p_role: 'student_assistant',
-        p_assigned_area_id: null,
-        p_shift_schedule: registryPayload,
-        p_is_active: true,
-        p_new_password: null,
-      });
-    } else {
-      await supabase.rpc('admin_create_staff_account', {
-        p_email: 'cal_registry@lirc.local',
-        p_username: CALENDAR_REGISTRY_USERNAME,
-        p_password: 'Password123!',
-        p_full_name: CALENDAR_REGISTRY_FULL_NAME,
-        p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
-        p_role: 'student_assistant',
-        p_assigned_area_id: null,
-        p_shift_schedule: registryPayload,
-      });
+      if (registryRow) {
+        await supabase.rpc('admin_update_staff_account', {
+          p_user_id: registryRow.id,
+          p_full_name: CALENDAR_REGISTRY_FULL_NAME,
+          p_username: CALENDAR_REGISTRY_USERNAME,
+          p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
+          p_role: 'student_assistant',
+          p_assigned_area_id: null,
+          p_shift_schedule: registryPayload,
+          p_is_active: true,
+          p_new_password: null,
+        });
+      } else if (!nativePersisted) {
+        await supabase.rpc('admin_create_staff_account', {
+          p_email: 'cal_registry@lirc.local',
+          p_username: CALENDAR_REGISTRY_USERNAME,
+          p_password: 'Password123!',
+          p_full_name: CALENDAR_REGISTRY_FULL_NAME,
+          p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
+          p_role: 'student_assistant',
+          p_assigned_area_id: null,
+          p_shift_schedule: registryPayload,
+        });
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
-  }
 
-  // 4. Also maintain individual carrier profile in user_profiles
-  try {
-    const carrierPayload = JSON.stringify({
-      id: savedItem.id,
-      title: savedItem.title,
-      description: savedItem.description,
-      date: savedItem.date,
-      isWholeDay: savedItem.isWholeDay,
-      startTime: savedItem.startTime,
-      endTime: savedItem.endTime,
-      createdBy: actor.full_name,
-      createdAt: savedItem.createdAt,
-    });
+    if (!nativePersisted) {
+      try {
+        const carrierPayload = JSON.stringify({
+          id: savedItem.id,
+          title: savedItem.title,
+          description: savedItem.description,
+          date: savedItem.date,
+          isWholeDay: savedItem.isWholeDay,
+          startTime: savedItem.startTime,
+          endTime: savedItem.endTime,
+          createdBy: actor.full_name,
+          createdAt: savedItem.createdAt,
+        });
 
-    const timeCode = savedItem.isWholeDay ? 'WHOLE' : `${savedItem.startTime}-${savedItem.endTime}`;
-    const staffCode = `${CALENDAR_STAFF_CODE_PREFIX}${savedItem.date}::${timeCode}`;
-    const fullName = `${CALENDAR_CARRIER_PREFIX}${savedItem.title.slice(0, 80)}`;
+        const timeCode = savedItem.isWholeDay ? 'WHOLE' : `${savedItem.startTime}-${savedItem.endTime}`;
+        const staffCode = `${CALENDAR_STAFF_CODE_PREFIX}${savedItem.date}::${timeCode}`;
+        const fullName = `${CALENDAR_CARRIER_PREFIX}${savedItem.title.slice(0, 80)}`;
 
-    if (savedItem.carrierId && !savedItem.carrierId.startsWith('cal_')) {
-      await supabase.rpc('admin_update_staff_account', {
-        p_user_id: savedItem.carrierId,
-        p_full_name: fullName,
-        p_username: `cal_${savedItem.carrierId.replace(/-/g, '').slice(0, 8)}`,
-        p_staff_code: staffCode,
-        p_role: 'student_assistant',
-        p_assigned_area_id: null,
-        p_shift_schedule: carrierPayload,
-        p_is_active: true,
-        p_new_password: null,
-      });
-    } else {
-      const cleanKey = savedItem.id.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
-      const { data: newUid, error: createErr } = await supabase.rpc('admin_create_staff_account', {
-        p_email: `cal_${cleanKey}@lirc.local`,
-        p_username: `cal_${cleanKey}`,
-        p_password: 'Password123!',
-        p_full_name: fullName,
-        p_staff_code: staffCode,
-        p_role: 'student_assistant',
-        p_assigned_area_id: null,
-        p_shift_schedule: carrierPayload,
-      });
-      if (!createErr && newUid) {
-        savedItem.carrierId = newUid;
+        if (savedItem.carrierId && uuidRegex.test(savedItem.carrierId)) {
+          await supabase.rpc('admin_update_staff_account', {
+            p_user_id: savedItem.carrierId,
+            p_full_name: fullName,
+            p_username: `cal_${savedItem.carrierId.replace(/-/g, '').slice(0, 8)}`,
+            p_staff_code: staffCode,
+            p_role: 'student_assistant',
+            p_assigned_area_id: null,
+            p_shift_schedule: carrierPayload,
+            p_is_active: true,
+            p_new_password: null,
+          });
+        } else {
+          const cleanKey = savedItem.id.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
+          const { data: newUid, error: createErr } = await supabase.rpc('admin_create_staff_account', {
+            p_email: `cal_${cleanKey}@lirc.local`,
+            p_username: `cal_${cleanKey}`,
+            p_password: 'Password123!',
+            p_full_name: fullName,
+            p_staff_code: staffCode,
+            p_role: 'student_assistant',
+            p_assigned_area_id: null,
+            p_shift_schedule: carrierPayload,
+          });
+          if (!createErr && newUid) {
+            savedItem.carrierId = newUid;
+          }
+        }
+      } catch {
+        // carrier fallback
       }
     }
-  } catch {
-    // carrier fallback
+  };
+
+  if (!nativePersisted) {
+    await withRaceTimeout(syncLegacyCarriers(), 6000);
+  } else {
+    void syncLegacyCarriers();
   }
 
-  // 5. Broadcast real-time change across tabs and windows
+  // 4. Broadcast real-time change across tabs and windows
   broadcastCalendarChange('UPDATE', savedItem);
 
   return savedItem;
@@ -1062,80 +1095,57 @@ export async function removeCalendarActivity(
     }
   }
 
-  // 3. Update Master Registry Carrier in user_profiles (triggers Postgres change event for all clients)
-  try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
-    const registryRow = Array.isArray(dirData)
-      ? dirData.find(
-          (r: any) =>
-            r.username === CALENDAR_REGISTRY_USERNAME ||
-            r.full_name === CALENDAR_REGISTRY_FULL_NAME ||
-            r.staff_code === CALENDAR_REGISTRY_STAFF_CODE
-        )
-      : null;
-
-    const registryPayload = JSON.stringify({
-      activities: remainingList,
-      deletedKeys: Array.from(getDeletedActivityKeys()),
-      updatedAt: new Date().toISOString(),
-    });
-
-    if (registryRow) {
-      await supabase.rpc('admin_update_staff_account', {
-        p_user_id: registryRow.id,
-        p_full_name: CALENDAR_REGISTRY_FULL_NAME,
-        p_username: CALENDAR_REGISTRY_USERNAME,
-        p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
-        p_role: 'student_assistant',
-        p_assigned_area_id: null,
-        p_shift_schedule: registryPayload,
-        p_is_active: true,
-        p_new_password: null,
-      });
-    } else {
-      await supabase.rpc('admin_create_staff_account', {
-        p_email: 'cal_registry@lirc.local',
-        p_username: CALENDAR_REGISTRY_USERNAME,
-        p_password: 'Password123!',
-        p_full_name: CALENDAR_REGISTRY_FULL_NAME,
-        p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
-        p_role: 'student_assistant',
-        p_assigned_area_id: null,
-        p_shift_schedule: registryPayload,
-      });
-    }
-  } catch {
-    // ignore
-  }
-
-  // 4. Remove from native table public.calendar_activities in Supabase (if exists)
+  // 3. Remove from native table public.calendar_activities in Supabase (if exists)
   const uuidsToDelete = new Set<string>();
   if (carrierId && !carrierId.startsWith('cal_')) uuidsToDelete.add(carrierId);
   if (id && !id.startsWith('cal_')) uuidsToDelete.add(id);
 
-  for (const uid of uuidsToDelete) {
-    try {
-      await supabase.from('calendar_activities').delete().eq('id', uid);
-    } catch {
-      // ignore
-    }
-  }
+  await Promise.all([
+    ...Array.from(uuidsToDelete).map((uid) =>
+      Promise.resolve(supabase.from('calendar_activities').delete().eq('id', uid)).catch(() => null)
+    ),
+    ...(title && date
+      ? [
+          Promise.resolve(
+            supabase.from('calendar_activities').delete().match({ title, activity_date: date })
+          ).catch(() => null),
+        ]
+      : []),
+  ]);
 
-  if (title && date) {
+  // 4. Synchronize Master Registry & legacy carriers asynchronously in the background
+  void (async () => {
     try {
-      await supabase
-        .from('calendar_activities')
-        .delete()
-        .match({ title, activity_date: date });
-    } catch {
-      // ignore
-    }
-  }
+      const { data: dirData } = await supabase.rpc('get_login_directory');
+      if (!Array.isArray(dirData)) return;
 
-  // 5. Deactivate matching individual carriers in user_profiles using get_login_directory
-  try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
-    if (Array.isArray(dirData)) {
+      const registryRow = dirData.find(
+        (r: any) =>
+          r.username === CALENDAR_REGISTRY_USERNAME ||
+          r.full_name === CALENDAR_REGISTRY_FULL_NAME ||
+          r.staff_code === CALENDAR_REGISTRY_STAFF_CODE
+      );
+
+      const registryPayload = JSON.stringify({
+        activities: remainingList,
+        deletedKeys: Array.from(getDeletedActivityKeys()),
+        updatedAt: new Date().toISOString(),
+      });
+
+      if (registryRow) {
+        await supabase.rpc('admin_update_staff_account', {
+          p_user_id: registryRow.id,
+          p_full_name: CALENDAR_REGISTRY_FULL_NAME,
+          p_username: CALENDAR_REGISTRY_USERNAME,
+          p_staff_code: CALENDAR_REGISTRY_STAFF_CODE,
+          p_role: 'student_assistant',
+          p_assigned_area_id: null,
+          p_shift_schedule: registryPayload,
+          p_is_active: true,
+          p_new_password: null,
+        });
+      }
+
       for (const carrier of dirData) {
         if (
           carrier.username === CALENDAR_REGISTRY_USERNAME ||
@@ -1172,12 +1182,12 @@ export async function removeCalendarActivity(
           }
         }
       }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore
-  }
+  })();
 
-  // 6. Broadcast real-time change across tabs and windows
+  // 5. Broadcast real-time change across tabs and windows
   broadcastCalendarChange('DELETE', { id, carrierId, title, date });
 }
 
