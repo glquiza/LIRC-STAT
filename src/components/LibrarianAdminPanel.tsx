@@ -69,6 +69,7 @@ import {
   ENTRANCE_EXIT_AREA_ID,
   ENTRANCE_EXIT_DUTY_AREA,
 } from '../utils/invitationWorkflow';
+import { fetchStaffRosterProfiles } from '../utils/supabasePagination';
 
 interface LibrarianAdminPanelProps {
   currentUserId?: string;
@@ -198,15 +199,11 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
 
   const fetchStaffAccounts = useCallback(async (): Promise<UserProfile[] | null> => {
     setLoadingStaff(true);
-    const { data, error } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const { data, error } = await fetchStaffRosterProfiles(supabase);
     if (!error && data) {
-      const profiles = data as UserProfile[];
-      setRawProfiles(profiles);
+      setRawProfiles(data);
       setLoadingStaff(false);
-      return profiles;
+      return data;
     }
     setLoadingStaff(false);
     return null;

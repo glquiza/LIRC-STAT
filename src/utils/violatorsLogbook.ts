@@ -28,6 +28,7 @@ import {
   registerViolatorsSyncRunner,
   setViolatorsQueue,
 } from './offlineSync';
+import { fetchAllLoginDirectoryRows } from './supabasePagination';
 
 export type TimerStatus = 'stopped' | 'running' | 'paused' | 'completed';
 
@@ -838,73 +839,6 @@ export function getCachedViolationsImmediate(): LibraryViolationRecord[] {
         (!r.carrierId || !deletedIds.has(r.carrierId.toLowerCase()))
     )
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-}
-
-/**
- * Fetch ALL pages from get_login_directory (bypasses PostgREST's 1000-row cap so
- * VIOL_REC:: and VIOL_UPD:: carrier rows sorted past row 1000 are never truncated).
- */
-async function fetchAllLoginDirectoryRows(
-  supabase: SupabaseClient,
-  timeoutMs = 8000
-): Promise<{ rows: any[]; complete: boolean }> {
-  const PAGE_SIZE = 1000;
-  const withTimeout = <T,>(promise: PromiseLike<T>, ms: number): Promise<T | null> =>
-    Promise.race([
-      Promise.resolve(promise),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-    ]);
-
-  const firstRes = await withTimeout(
-    supabase.rpc('get_login_directory', undefined, { count: 'exact' }).range(0, PAGE_SIZE - 1),
-    timeoutMs
-  );
-
-  if (!firstRes || firstRes.error || !Array.isArray(firstRes.data)) {
-    return { rows: [], complete: false };
-  }
-
-  const allRows: any[] = [...firstRes.data];
-  const totalCount = typeof firstRes.count === 'number' ? firstRes.count : null;
-  let complete = true;
-
-  if (totalCount !== null && totalCount > allRows.length) {
-    const offsets: number[] = [];
-    for (let offset = PAGE_SIZE; offset < totalCount; offset += PAGE_SIZE) {
-      offsets.push(offset);
-    }
-    const pageResults = await Promise.all(
-      offsets.map((offset) =>
-        withTimeout(
-          supabase.rpc('get_login_directory').range(offset, offset + PAGE_SIZE - 1),
-          timeoutMs
-        )
-      )
-    );
-    for (const pageRes of pageResults) {
-      if (!pageRes || pageRes.error || !Array.isArray(pageRes.data)) {
-        complete = false;
-      } else {
-        allRows.push(...pageRes.data);
-      }
-    }
-  } else if (totalCount === null && firstRes.data.length === PAGE_SIZE) {
-    for (let page = 1; page < 50; page++) {
-      const offset = page * PAGE_SIZE;
-      const pageRes = await withTimeout(
-        supabase.rpc('get_login_directory').range(offset, offset + PAGE_SIZE - 1),
-        timeoutMs
-      );
-      if (!pageRes || pageRes.error || !Array.isArray(pageRes.data)) {
-        complete = false;
-        break;
-      }
-      allRows.push(...pageRes.data);
-      if (pageRes.data.length < PAGE_SIZE) break;
-    }
-  }
-
-  return { rows: allRows, complete };
 }
 
 /**

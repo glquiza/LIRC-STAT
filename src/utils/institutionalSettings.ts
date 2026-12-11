@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
+import { fetchAllLoginDirectoryRows } from './supabasePagination';
 
 export interface InstitutionalSettings {
   institutionName: string;
@@ -127,7 +128,7 @@ export async function fetchInstitutionalSettings(
 ): Promise<InstitutionalSettings> {
   const cached = getInstitutionalSettingsFromCache();
   try {
-    const { data: dirData, error } = await supabase.rpc('get_login_directory');
+    const { rows: dirData, error } = await fetchAllLoginDirectoryRows(supabase);
     if (!error && Array.isArray(dirData)) {
       const row = dirData.find(
         (r: any) =>
@@ -202,7 +203,7 @@ export async function saveInstitutionalSettings(
 
   try {
     const payload = JSON.stringify(next);
-    const { data: dirData } = await supabase.rpc('get_login_directory');
+    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>

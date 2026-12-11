@@ -2,6 +2,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
 import { getOperatingHoursWindow, getTimeSlotsFromCache } from './timeSlots';
 import { getTodayPHT } from './statistics';
+import { fetchAllLoginDirectoryRows } from './supabasePagination';
 
 export interface CalendarActivity {
   id: string;
@@ -866,7 +867,7 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
 
   // 2. Query directory carriers in user_profiles via get_login_directory
   try {
-    const { data: dirData, error: dirError } = await supabase.rpc('get_login_directory');
+    const { rows: dirData, error: dirError } = await fetchAllLoginDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
       // First check for Master Registry carrier
       const registryRow = dirData.find(
@@ -1051,7 +1052,7 @@ export async function persistCalendarActivity(
   const syncLegacyCarriers = async () => {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     try {
-      const { data: dirData } = await supabase.rpc('get_login_directory');
+      const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
       const registryRow = Array.isArray(dirData)
         ? dirData.find(
             (r: any) =>
@@ -1273,7 +1274,7 @@ export async function removeCalendarActivity(
   // 4. Synchronize Master Registry & legacy carriers asynchronously in the background
   void (async () => {
     try {
-      const { data: dirData } = await supabase.rpc('get_login_directory');
+      const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
       if (!Array.isArray(dirData)) return;
 
       const registryRow = dirData.find(
@@ -1356,7 +1357,7 @@ export async function removeCalendarActivity(
 export async function cleanupBlacklistedCarriersIfLibrarian(supabase: SupabaseClient): Promise<void> {
   const deleted = getDeletedActivityKeys();
   try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
+    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
     if (!Array.isArray(dirData)) return;
 
     for (const carrier of dirData) {
@@ -1435,7 +1436,7 @@ export async function fetchClosedDaysOfWeek(supabase: SupabaseClient): Promise<n
 
   // 2. Query master registry carrier in user_profiles
   try {
-    const { data: dirData, error: dirError } = await supabase.rpc('get_login_directory');
+    const { rows: dirData, error: dirError } = await fetchAllLoginDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
       const registryRow = dirData.find(
         (r: any) =>
@@ -1521,7 +1522,7 @@ export async function toggleClosedDayOfWeek(
 
   // 4. Synchronize to Master Registry Carrier in user_profiles
   try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
+    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>
@@ -1610,7 +1611,7 @@ export async function fetchTemporaryHourClosures(supabase: SupabaseClient): Prom
 
   // 2. Query master registry carrier in user_profiles
   try {
-    const { data: dirData, error: dirError } = await supabase.rpc('get_login_directory');
+    const { rows: dirData, error: dirError } = await fetchAllLoginDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
       const registryRow = dirData.find(
         (r: any) =>
@@ -1711,7 +1712,7 @@ export async function saveTemporaryHourClosure(
 
   // 4. Save to master registry carrier
   try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
+    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>
@@ -1785,7 +1786,7 @@ export async function deleteTemporaryHourClosure(
   }
 
   try {
-    const { data: dirData } = await supabase.rpc('get_login_directory');
+    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>

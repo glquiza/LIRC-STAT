@@ -42,6 +42,7 @@ import {
 import { CalendarActivitiesModal } from './CalendarActivitiesModal';
 import { ViolatorsLogbook } from './ViolatorsLogbook';
 import { getActiveViolationsCount, subscribeToViolations } from '../utils/violatorsLogbook';
+import { fetchStaffRosterProfiles } from '../utils/supabasePagination';
 import {
   ComputedStatisticalReport,
   LibraryArea,
@@ -412,7 +413,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         p_end_date: todayDate,
         p_area_id: null,
       }),
-      supabase.from('user_profiles').select('*'),
+      fetchStaffRosterProfiles(supabase),
       fetchCalendarActivities(supabase),
       fetchClosedDaysOfWeek(supabase),
       fetchTemporaryHourClosures(supabase),

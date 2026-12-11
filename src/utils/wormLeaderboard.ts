@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
 import { isCarrierProfile, parseStaffAccount } from './invitationWorkflow';
+import { fetchAllLoginDirectoryRows } from './supabasePagination';
 
 export const SNAKE_SCORE_CARRIER_PREFIX = 'SNAKE_SCORE::';
 export const SNAKE_SCORE_STAFF_PREFIX = 'SNAKE_SC::';
@@ -187,7 +188,7 @@ export async function fetchWormLeaderboard(
 
   // 2. Query active Student Assistants and score carriers via get_login_directory
   try {
-    const { data: dirData, error: dirErr } = await supabase.rpc('get_login_directory');
+    const { rows: dirData, error: dirErr } = await fetchAllLoginDirectoryRows(supabase);
     if (!dirErr && Array.isArray(dirData)) {
       for (const row of dirData as any[]) {
         const fn = String(row.full_name || '');
