@@ -30,7 +30,7 @@ import {
 } from './offlineSync';
 import { fetchAllLoginDirectoryRows } from './supabasePagination';
 
-export type TimerStatus = 'stopped' | 'running' | 'paused' | 'completed';
+export type TimerStatus = 'stopped' | 'running' | 'paused' | 'pending_verification' | 'completed';
 
 export interface LibraryViolationRecord {
   id: string;
@@ -159,7 +159,7 @@ export const COMMON_VIOLATIONS = [
  * to ensure accuracy across tab backgrounding, minimization, or page reload.
  */
 export function calculateEffectiveRemainingSeconds(record: LibraryViolationRecord): number {
-  if (record.timer_status === 'completed') return 0;
+  if (record.timer_status === 'completed' || record.timer_status === 'pending_verification') return 0;
   if (record.timer_status === 'stopped' || record.timer_status === 'paused') {
     return Math.max(0, record.remaining_seconds);
   }
@@ -177,13 +177,14 @@ export function calculateEffectiveRemainingSeconds(record: LibraryViolationRecor
 
 /**
  * Resolves the real-time status of a record's timer. If running and countdown reached 0,
- * it returns 'completed'.
+ * it returns 'pending_verification' until a staff user verifies and marks it completed.
  */
 export function resolveEffectiveTimerStatus(record: LibraryViolationRecord): TimerStatus {
   if (record.timer_status === 'completed') return 'completed';
+  if (record.timer_status === 'pending_verification') return 'pending_verification';
   if (record.timer_status === 'running') {
     const remaining = calculateEffectiveRemainingSeconds(record);
-    if (remaining <= 0) return 'completed';
+    if (remaining <= 0) return 'pending_verification';
     return 'running';
   }
   return record.timer_status;
@@ -288,7 +289,7 @@ export function getActiveViolationsCount(): number {
     if (deleted.has(r.id.toLowerCase())) return false;
     if (r.carrierId && deleted.has(r.carrierId.toLowerCase())) return false;
     const st = resolveEffectiveTimerStatus(r);
-    return st === 'running' || st === 'paused';
+    return st === 'running' || st === 'paused' || st === 'pending_verification';
   }).length;
 }
 
@@ -1256,6 +1257,8 @@ export function exportViolationsToExcel(
     const statusLabel =
       effStatus === 'completed'
         ? 'COMPLETED'
+        : effStatus === 'pending_verification'
+        ? 'AWAITING VERIFICATION'
         : effStatus === 'running'
         ? 'RUNNING'
         : effStatus === 'paused'
@@ -1271,8 +1274,18 @@ export function exportViolationsToExcel(
       rec.violation,
       rec.recorded_by_name || 'Student Assistant',
       statusLabel,
-      effStatus === 'completed' ? '00:00 (Done)' : formatTimerCountdown(effRemaining),
-      rec.completed_at ? formatTimestampPHT(rec.completed_at) : (effStatus === 'completed' ? 'Completed' : 'Pending'),
+      effStatus === 'completed'
+        ? '00:00 (Done)'
+        : effStatus === 'pending_verification'
+        ? '00:00 (Verify)'
+        : formatTimerCountdown(effRemaining),
+      rec.completed_at
+        ? formatTimestampPHT(rec.completed_at)
+        : effStatus === 'completed'
+        ? 'Completed'
+        : effStatus === 'pending_verification'
+        ? 'Awaiting Verification'
+        : 'Pending',
       rec.notes || '',
     ]);
   });
@@ -1364,6 +1377,8 @@ export function exportViolationsToPDF(
     const statusText =
       effStatus === 'completed'
         ? 'COMPLETED'
+        : effStatus === 'pending_verification'
+        ? 'VERIFY'
         : effStatus === 'running'
         ? 'RUNNING'
         : effStatus === 'paused'
@@ -1379,7 +1394,11 @@ export function exportViolationsToPDF(
       rec.violation,
       rec.recorded_by_name || 'Student Assistant',
       statusText,
-      effStatus === 'completed' ? 'Completed' : formatTimerCountdown(effRemaining),
+      effStatus === 'completed'
+        ? 'Completed'
+        : effStatus === 'pending_verification'
+        ? '00:00 (Verify)'
+        : formatTimerCountdown(effRemaining),
     ];
   });
 
@@ -1495,6 +1514,8 @@ export async function exportViolationsToWord(
       const statusText =
         effStatus === 'completed'
           ? 'COMPLETED'
+          : effStatus === 'pending_verification'
+          ? 'AWAITING VERIFICATION'
           : effStatus === 'running'
           ? 'RUNNING'
           : effStatus === 'paused'
@@ -1518,7 +1539,11 @@ export async function exportViolationsToWord(
             effStatus === 'completed' ? '16A34A' : effStatus === 'running' ? 'A83232' : 'D97706'
           ),
           makeCell(
-            effStatus === 'completed' ? 'Completed (00:00)' : formatTimerCountdown(effRemaining),
+            effStatus === 'completed'
+              ? 'Completed (00:00)'
+              : effStatus === 'pending_verification'
+              ? '00:00 (Verify)'
+              : formatTimerCountdown(effRemaining),
             false,
             false,
             true

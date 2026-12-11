@@ -70,7 +70,7 @@ export interface ViolationRecordSnapshot {
   recorded_by_staff_code?: string;
   timer_duration_seconds: number;
   remaining_seconds: number;
-  timer_status: 'stopped' | 'running' | 'paused' | 'completed';
+  timer_status: 'stopped' | 'running' | 'paused' | 'pending_verification' | 'completed';
   timer_started_at: string | null;
   completed_at: string | null;
   notes?: string;

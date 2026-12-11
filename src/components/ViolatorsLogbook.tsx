@@ -184,6 +184,51 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     };
   }, []);
 
+  // Transition an expired running timer to awaiting staff verification (pinned & highlighted until verified)
+  const transitionExpiredTimers = (list: LibraryViolationRecord[]) => {
+    list.forEach((record) => {
+      if (record.timer_status === 'running') {
+        const remaining = calculateEffectiveRemainingSeconds(record);
+        if (remaining <= 0 && !completingIdsRef.current.has(record.id)) {
+          completingIdsRef.current.add(record.id);
+          const nowIso = new Date().toISOString();
+          setRecords((prev) =>
+            prev.map((r) =>
+              r.id === record.id
+                ? {
+                    ...r,
+                    timer_status: 'pending_verification',
+                    remaining_seconds: 0,
+                    completed_at: null,
+                    timer_started_at: null,
+                    updated_at: nowIso,
+                  }
+                : r
+            )
+          );
+          updateViolationTimer(
+            record.id,
+            {
+              timer_status: 'pending_verification',
+              remaining_seconds: 0,
+              completed_at: null,
+              timer_started_at: null,
+            },
+            supabase,
+            record
+          ).then(() => {
+            setRecords(getCachedViolationsImmediate());
+          });
+        }
+      }
+    });
+  };
+
+  // Persist any running timer that already expired while away/closed
+  useEffect(() => {
+    transitionExpiredTimers(records);
+  }, [records]);
+
   // Timer interval: tick every second while any timer is running
   const hasRunningTimers = records.some((r) => resolveEffectiveTimerStatus(r) === 'running');
   useEffect(() => {
@@ -191,58 +236,41 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
 
     const interval = setInterval(() => {
       setTick((prev) => prev + 1);
-
-      // Check for records that just hit 00:00 to trigger auto-complete
-      recordsRef.current.forEach((record) => {
-        if (record.timer_status === 'running') {
-          const remaining = calculateEffectiveRemainingSeconds(record);
-          if (remaining <= 0 && !completingIdsRef.current.has(record.id)) {
-            completingIdsRef.current.add(record.id);
-            const nowIso = new Date().toISOString();
-            setRecords((prev) =>
-              prev.map((r) =>
-                r.id === record.id
-                  ? {
-                      ...r,
-                      timer_status: 'completed',
-                      remaining_seconds: 0,
-                      completed_at: nowIso,
-                      timer_started_at: null,
-                      updated_at: nowIso,
-                    }
-                  : r
-              )
-            );
-            // Mark completed in database/storage
-            updateViolationTimer(
-              record.id,
-              {
-                timer_status: 'completed',
-                remaining_seconds: 0,
-                completed_at: nowIso,
-                timer_started_at: null,
-              },
-              supabase,
-              record
-            ).then(() => {
-              setRecords(getCachedViolationsImmediate());
-            });
-          }
-        }
-      });
+      transitionExpiredTimers(recordsRef.current);
     }, 1000);
 
     return () => clearInterval(interval);
   }, [hasRunningTimers]);
 
-  // Keep parent notified of active (running/paused) count for badges
+  // Keep parent notified of active (running, paused, or awaiting verification) count for badges
   useEffect(() => {
     const activeCount = records.filter((r) => {
       const st = resolveEffectiveTimerStatus(r);
-      return st === 'running' || st === 'paused';
+      return st === 'running' || st === 'paused' || st === 'pending_verification';
     }).length;
     onRecordCountChange?.(activeCount);
   }, [records, onRecordCountChange]);
+
+  // Handle Verify & Mark Completed (for finished timers awaiting verification)
+  const handleVerifyCompletion = async (record: LibraryViolationRecord) => {
+    try {
+      completingIdsRef.current.delete(record.id);
+      const nowIso = new Date().toISOString();
+      const updates: Partial<LibraryViolationRecord> = {
+        timer_status: 'completed',
+        remaining_seconds: 0,
+        completed_at: nowIso,
+        timer_started_at: null,
+      };
+      setRecords((prev) =>
+        prev.map((r) => (r.id === record.id ? { ...r, ...updates, updated_at: nowIso } : r))
+      );
+      await updateViolationTimer(record.id, updates, supabase, record);
+      setRecords(getCachedViolationsImmediate());
+    } catch (err) {
+      console.error('[ViolatorsLogbook] Verify timer error:', err);
+    }
+  };
 
   // Handle Play
   const handlePlayTimer = async (record: LibraryViolationRecord) => {
@@ -257,9 +285,9 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       const updates: Partial<LibraryViolationRecord> =
         startSeconds <= 0
           ? {
-              timer_status: 'completed',
+              timer_status: 'pending_verification',
               remaining_seconds: 0,
-              completed_at: new Date().toISOString(),
+              completed_at: null,
               timer_started_at: null,
             }
           : {
@@ -458,33 +486,43 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     }
   };
 
-  // Filtered list
+  // Filtered list: finished timers awaiting verification stay pinned at the top
   const filteredRecords = useMemo(() => {
-    return records.filter((rec) => {
-      const effStatus = resolveEffectiveTimerStatus(rec);
+    return records
+      .filter((rec) => {
+        const effStatus = resolveEffectiveTimerStatus(rec);
 
-      if (statusFilter !== 'all' && effStatus !== statusFilter) {
-        return false;
-      }
+        if (statusFilter !== 'all' && effStatus !== statusFilter) {
+          return false;
+        }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchName = rec.violator_name.toLowerCase().includes(q);
-        const matchId = rec.student_id.toLowerCase().includes(q);
-        const matchCourse = rec.course.toLowerCase().includes(q);
-        const matchViolation = rec.violation.toLowerCase().includes(q);
-        const matchRecorder = (rec.recorded_by_name || '').toLowerCase().includes(q);
-        return matchName || matchId || matchCourse || matchViolation || matchRecorder;
-      }
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase().trim();
+          const matchName = rec.violator_name.toLowerCase().includes(q);
+          const matchId = rec.student_id.toLowerCase().includes(q);
+          const matchCourse = rec.course.toLowerCase().includes(q);
+          const matchViolation = rec.violation.toLowerCase().includes(q);
+          const matchRecorder = (rec.recorded_by_name || '').toLowerCase().includes(q);
+          return matchName || matchId || matchCourse || matchViolation || matchRecorder;
+        }
 
-      return true;
-    });
+        return true;
+      })
+      .sort((a, b) => {
+        const aVerify = resolveEffectiveTimerStatus(a) === 'pending_verification';
+        const bVerify = resolveEffectiveTimerStatus(b) === 'pending_verification';
+        if (aVerify !== bVerify) return aVerify ? -1 : 1;
+        return 0;
+      });
   }, [records, statusFilter, searchQuery]);
 
   // Counts for KPIs
   const totalCount = records.length;
   const runningCount = records.filter((r) => resolveEffectiveTimerStatus(r) === 'running').length;
   const pausedCount = records.filter((r) => resolveEffectiveTimerStatus(r) === 'paused').length;
+  const pendingVerifyCount = records.filter(
+    (r) => resolveEffectiveTimerStatus(r) === 'pending_verification'
+  ).length;
   const completedCount = records.filter((r) => resolveEffectiveTimerStatus(r) === 'completed').length;
 
   return (
@@ -717,18 +755,24 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
             <Filter className="w-3.5 h-3.5" />
             <span>Filter:</span>
           </span>
-          {(['all', 'running', 'paused', 'completed'] as const).map((st) => (
+          {(['all', 'pending_verification', 'running', 'paused', 'completed'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setStatusFilter(st)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition shrink-0 cursor-pointer ${
                 statusFilter === st
-                  ? 'bg-[#332F2B] dark:bg-[#F0E8DE] text-white dark:text-[#1B1714] shadow-sm'
+                  ? st === 'pending_verification'
+                    ? 'bg-amber-600 text-white shadow-sm'
+                    : 'bg-[#332F2B] dark:bg-[#F0E8DE] text-white dark:text-[#1B1714] shadow-sm'
+                  : st === 'pending_verification' && pendingVerifyCount > 0
+                  ? 'bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 dark:hover:bg-amber-900/60 text-amber-900 dark:text-[#F3CE75] border border-amber-300 dark:border-amber-700'
                   : 'bg-stone-100 dark:bg-[#251F1A] hover:bg-stone-200 dark:hover:bg-[#332B24] text-stone-700 dark:text-[#D6C7B7]'
               }`}
             >
               {st === 'all'
                 ? `All (${records.length})`
+                : st === 'pending_verification'
+                ? `Needs Verification (${pendingVerifyCount})`
                 : st === 'running'
                 ? `Active (${runningCount})`
                 : st === 'paused'
@@ -738,6 +782,27 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
           ))}
         </div>
       </div>
+
+      {/* Pending verification attention banner */}
+      {pendingVerifyCount > 0 && (
+        <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-amber-950 dark:text-[#F6DCA0] rounded-xl text-xs font-medium flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#E7B84B] shrink-0 animate-pulse" />
+            <span>
+              <strong>{pendingVerifyCount}</strong> violation timer{pendingVerifyCount > 1 ? 's have' : ' has'} finished and {pendingVerifyCount > 1 ? 'are' : 'is'} highlighted at the top. Verify completion below to mark {pendingVerifyCount > 1 ? 'them' : 'it'} as completed.
+            </span>
+          </div>
+          {statusFilter !== 'pending_verification' && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('pending_verification')}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer transition"
+            >
+              Show Pending Only
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Violations Table / List */}
       <div className="bg-white dark:bg-[#1B1714] rounded-2xl border border-stone-200 dark:border-[#383028] shadow-sm overflow-hidden">
@@ -791,12 +856,14 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   return (
                     <tr
                       key={record.id}
-                      className={`hover:bg-amber-50/30 dark:hover:bg-amber-950/20 transition ${
-                        effStatus === 'running'
-                          ? 'bg-red-50/20 dark:bg-red-950/15'
+                      className={`transition ${
+                        effStatus === 'pending_verification'
+                          ? 'bg-amber-100/80 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/65 border-l-4 border-l-amber-500 ring-1 ring-inset ring-amber-300/80 dark:ring-amber-700/60'
+                          : effStatus === 'running'
+                          ? 'bg-red-50/20 dark:bg-red-950/15 hover:bg-amber-50/30 dark:hover:bg-amber-950/20'
                           : effStatus === 'completed'
-                          ? 'bg-emerald-50/10 dark:bg-emerald-950/15'
-                          : ''
+                          ? 'bg-emerald-50/10 dark:bg-emerald-950/15 hover:bg-amber-50/30 dark:hover:bg-amber-950/20'
+                          : 'hover:bg-amber-50/30 dark:hover:bg-amber-950/20'
                       }`}
                     >
                       {/* Index */}
@@ -806,7 +873,15 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
 
                       {/* Violator Name & ID */}
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-stone-900 dark:text-[#F0E8DE] text-sm">{record.violator_name}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="font-bold text-stone-900 dark:text-[#F0E8DE] text-sm">{record.violator_name}</div>
+                          {effStatus === 'pending_verification' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold uppercase tracking-wide shadow-2xs">
+                              <AlertTriangle className="w-3 h-3" />
+                              Verify Needed
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2 mt-0.5 text-stone-500 dark:text-[#A6998C] font-mono text-[11px]">
                           <span className="font-semibold text-stone-700 dark:text-[#D6C7B7] bg-stone-100 dark:bg-[#251F1A] px-1.5 py-0.5 rounded border border-stone-200 dark:border-[#383028]">
                             {record.student_id}
@@ -856,8 +931,24 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                       {/* Countdown Timer Button & Controls */}
                       <td className="py-3.5 px-4 text-center">
                         <div className="flex flex-col items-center justify-center gap-1.5">
-                          {/* Timer Status Card with Play/Pause/Resume & Custom Duration */}
-                          {effStatus === 'completed' ? (
+                          {/* Timer Status Card with Play/Pause/Resume, Verify & Custom Duration */}
+                          {effStatus === 'pending_verification' ? (
+                            <div className="flex flex-col items-center gap-1.5">
+                              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-200/80 dark:bg-amber-900/60 text-amber-950 dark:text-[#F6DCA0] border border-amber-400 dark:border-amber-600 font-mono font-bold text-xs">
+                                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 dark:text-[#E7B84B] shrink-0" />
+                                <span>00:00 · Time&apos;s Up</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyCompletion(record)}
+                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm inline-flex items-center gap-1.5 cursor-pointer active:scale-95"
+                                title={`Verify ${durationTextLabel} monitoring and mark as completed`}
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Verify &amp; Complete</span>
+                              </button>
+                            </div>
+                          ) : effStatus === 'completed' ? (
                             <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-[#9DD390] border border-emerald-300 dark:border-emerald-800 font-bold text-xs shadow-sm">
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-[#71865A]" />
                               <span>Completed</span>
@@ -971,6 +1062,11 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                           )}
 
                           {/* Completion or Started sub-label */}
+                          {effStatus === 'pending_verification' && (
+                            <div className="text-[10px] text-amber-800 dark:text-[#F3CE75] font-semibold">
+                              Awaiting staff verification
+                            </div>
+                          )}
                           {effStatus === 'completed' && record.completed_at && (
                             <div className="text-[10px] text-stone-400 dark:text-[#8F8275]">
                               Done at: {formatTimestampPHT(record.completed_at)}
