@@ -723,30 +723,28 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
   };
 
   return (
-    <div className="space-y-6 animate-literary-fade">
+    <div className="space-y-5 animate-literary-fade">
       {/* =====================================================================
           HEADER & SECTION TAB SELECTOR
       ===================================================================== */}
-      <div className="literary-card p-5 sm:p-6 bg-gradient-to-r from-white via-[#FAF5EE] to-white dark:from-[#1C1814] dark:via-[#241F1A] dark:to-[#1C1814] border-[#E6D7C3] dark:border-[#383028] shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="literary-card p-4 sm:p-5 bg-gradient-to-r from-white via-[#FAF5EE] to-white dark:from-[#1C1814] dark:via-[#241F1A] dark:to-[#1C1814] border-[#E6D7C3] dark:border-[#383028] shadow-xs">
+        <div className="flex flex-col gap-3.5">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center justify-center text-[#A83232] dark:text-[#E25D5D] shadow-2xs shrink-0">
-              <SlidersHorizontal className="w-6 h-6" />
+            <div className="w-11 h-11 rounded-2xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center justify-center text-[#A83232] dark:text-[#E25D5D] shadow-2xs shrink-0">
+              <SlidersHorizontal className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl sm:text-2xl font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
-                  Advanced Settings &amp; System Configuration
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
-                  Librarian Administrator
-                </span>
-              </div>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                Advanced Settings &amp; System Configuration
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FEF9EC] dark:bg-[#332512] text-[#7D5B06] dark:text-[#F5D075] border border-[#E7B84B]/50">
+                Librarian Administrator
+              </span>
             </div>
           </div>
 
           {/* Section Pill Switcher */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-white dark:bg-[#1A1612] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs self-start lg:self-center">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-white dark:bg-[#1A1612] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs w-fit max-w-full">
             <button
               type="button"
               onClick={() => setActiveSection('closures')}
@@ -1013,9 +1011,9 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
           SECTION 1: WEEKLY DAY CLOSURE
       ===================================================================== */}
       {activeSection === 'closures' && (
-        <div className="space-y-5 animate-literary-fade">
+        <div className="animate-literary-fade">
           {/* 6 Operating Days Cards Grid (Monday to Saturday) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {OPERATING_WEEKDAYS.map((wd) => {
               const isClosed = closedDaysOfWeek.includes(wd.dayOfWeek);
               const isBusy = togglingDay === wd.dayOfWeek;
@@ -1023,37 +1021,37 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
               return (
                 <div
                   key={wd.dayOfWeek}
-                  className={`literary-card p-5 border transition-all duration-200 flex flex-col justify-between gap-4 ${
+                  className={`literary-card p-6 sm:p-7 min-h-[190px] xl:min-h-[215px] border transition-all duration-200 flex flex-col justify-between gap-6 ${
                     isClosed
                       ? 'bg-gradient-to-b from-[#FDF8F8] to-[#FDF3F3] dark:from-[#251818] dark:to-[#1E1414] border-[#E8BDBD] dark:border-[#6B2A2A] shadow-xs'
                       : 'bg-white dark:bg-[#1C1814] border-[#E6D7C3] dark:border-[#383028] hover:border-[#D6C3A9]'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-center font-heading font-bold text-xs text-[#A83232] dark:text-[#E25D5D]">
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-10 h-10 xl:w-11 xl:h-11 rounded-2xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-center font-heading font-bold text-xs xl:text-sm text-[#A83232] dark:text-[#E25D5D] shrink-0">
                           {wd.short}
                         </span>
-                        <div>
-                          <h3 className="text-base font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE]">
+                        <div className="min-w-0">
+                          <h3 className="text-base xl:text-lg font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-snug truncate">
                             Every {wd.name}
                           </h3>
-                          <span className="text-[11px] text-[#6E665E] dark:text-[#A6998C]">
+                          <span className="text-xs text-[#6E665E] dark:text-[#A6998C]">
                             Weekly recurring schedule
                           </span>
                         </div>
                       </div>
 
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] xl:text-xs font-semibold border shrink-0 whitespace-nowrap ${
                           isClosed
                             ? 'bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] border-[#E8BDBD]'
                             : 'bg-[#F1F5EE] dark:bg-[#182414] text-[#455436] dark:text-[#B2D898] border-[#71865A]/40'
                         }`}
                       >
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
+                          className={`w-2 h-2 rounded-full ${
                             isClosed ? 'bg-[#A83232] animate-pulse' : 'bg-[#71865A]'
                           }`}
                         />
@@ -1062,8 +1060,8 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-stat text-[#6E665E] dark:text-[#A6998C]">
+                  <div className="pt-4 border-t border-[#E6D7C3]/60 dark:border-[#383028] flex items-center justify-between gap-3">
+                    <span className="text-xs font-stat font-medium text-[#6E665E] dark:text-[#A6998C]">
                       {isClosed ? 'Exclusion Active' : 'Operating 8AM–6PM'}
                     </span>
 
@@ -1079,7 +1077,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                           setClosureReasonText('');
                         }
                       }}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-2xs disabled:opacity-50 ${
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition shadow-2xs disabled:opacity-50 ${
                         isClosed
                           ? 'border border-[#71865A] bg-[#F1F5EE] dark:bg-[#182414] text-[#455436] dark:text-[#B2D898] hover:bg-[#71865A] hover:text-white'
                           : 'border border-[#E8BDBD] bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] hover:bg-[#A83232] hover:text-white'
