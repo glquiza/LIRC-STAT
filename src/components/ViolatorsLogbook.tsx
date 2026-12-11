@@ -852,15 +852,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
 
                       {/* Violator Name & ID */}
                       <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <div className="font-bold text-stone-900 dark:text-[#F0E8DE] text-sm">{record.violator_name}</div>
-                          {effStatus === 'pending_verification' && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold uppercase tracking-wide shadow-2xs">
-                              <AlertTriangle className="w-3 h-3" />
-                              Verify Needed
-                            </span>
-                          )}
-                        </div>
+                        <div className="font-bold text-stone-900 dark:text-[#F0E8DE] text-sm">{record.violator_name}</div>
                         <div className="flex items-center gap-2 mt-0.5 text-stone-500 dark:text-[#A6998C] font-mono text-[11px]">
                           <span className="font-semibold text-stone-700 dark:text-[#D6C7B7] bg-stone-100 dark:bg-[#251F1A] px-1.5 py-0.5 rounded border border-stone-200 dark:border-[#383028]">
                             {record.student_id}
