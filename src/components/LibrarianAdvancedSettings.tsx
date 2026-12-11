@@ -1033,7 +1033,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="w-8 h-8 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-center font-heading font-bold text-xs text-[#A83232] dark:text-[#E25D5D]">
                           {wd.short}
@@ -1063,12 +1063,6 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                         {isClosed ? 'Temporarily Closed' : 'Operating Normally'}
                       </span>
                     </div>
-
-                    <p className="text-xs text-[#6E665E] dark:text-[#A6998C] mt-2 leading-relaxed">
-                      {isClosed
-                        ? `Library operations for Every ${wd.name} are suspended. Any recorded headcount on ${wd.name}s is excluded from statistical averages, daily totals, and KPI reports.`
-                        : `Standard library service and student count tracking active on ${wd.name}s. Included in all statistical averages and KPI computations.`}
-                    </p>
                   </div>
 
                   <div className="pt-3 border-t border-[#E6D7C3]/60 dark:border-[#383028] flex items-center justify-between gap-2">
