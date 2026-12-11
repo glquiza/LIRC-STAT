@@ -93,23 +93,33 @@ async function fetchAllPages<T extends { id?: string }>(
  */
 export async function fetchAllUserProfiles(
   supabase: SupabaseClient,
-  options?: { ascending?: boolean; timeoutMs?: number }
+  options?: { ascending?: boolean; timeoutMs?: number; excludeCarriers?: boolean }
 ): Promise<{ data: UserProfile[] | null; error: any; complete: boolean }> {
   const asc = options?.ascending ?? false;
   const timeoutMs = options?.timeoutMs ?? 8000;
+  const excludeCarriers = options?.excludeCarriers ?? false;
 
-  const res = await fetchAllPages<UserProfile>((from, to, includeExactCount) =>
-    withTimeout(
-      (includeExactCount
+  const res = await fetchAllPages<UserProfile>((from, to, includeExactCount) => {
+    let query = (
+      includeExactCount
         ? supabase.from('user_profiles').select('*', { count: 'exact' })
         : supabase.from('user_profiles').select('*')
-      )
+    );
+
+    if (excludeCarriers) {
+      query = query.or(
+        'full_name.is.null,and(full_name.not.like.VIOLATION_%,full_name.not.like.CALENDAR_%,full_name.not.like.INSTITUTIONAL_%,full_name.not.like.INST_%,full_name.not.like.SNAKE_%,full_name.not.like.REMOVED_%)'
+      );
+    }
+
+    return withTimeout(
+      query
         .order('created_at', { ascending: asc })
         .order('id', { ascending: asc })
         .range(from, to),
       timeoutMs
-    )
-  );
+    );
+  });
 
   if (!res.succeeded) {
     return { data: null, error: res.error, complete: false };
@@ -142,13 +152,17 @@ export async function fetchAllLoginDirectoryRows(
 }
 
 /**
- * Loads all user profiles across pages, supplementing from `get_login_directory`
- * if direct `user_profiles` select only returned <= 1 non-carrier account (e.g. RLS fallback).
+ * Loads all non-carrier user profiles (plus invite carriers) across pages,
+ * supplementing from `get_login_directory` if `user_profiles` load failed,
+ * was incomplete, or only returned <= 1 non-carrier account (e.g. RLS fallback).
  */
 export async function fetchStaffRosterProfiles(
   supabase: SupabaseClient
 ): Promise<{ data: UserProfile[] | null; error: any; complete: boolean }> {
-  const primary = await fetchAllUserProfiles(supabase, { ascending: false });
+  const primary = await fetchAllUserProfiles(supabase, {
+    ascending: false,
+    excludeCarriers: true,
+  });
   const profiles = primary.data ? [...primary.data] : [];
 
   const nonCarrierCount = profiles.filter(
