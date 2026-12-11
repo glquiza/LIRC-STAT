@@ -783,27 +783,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
         </div>
       </div>
 
-      {/* Pending verification attention banner */}
-      {pendingVerifyCount > 0 && (
-        <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/70 text-amber-950 dark:text-[#F6DCA0] rounded-xl text-xs font-medium flex flex-wrap items-center justify-between gap-2 shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#E7B84B] shrink-0 animate-pulse" />
-            <span>
-              <strong>{pendingVerifyCount}</strong> violation timer{pendingVerifyCount > 1 ? 's have' : ' has'} finished and {pendingVerifyCount > 1 ? 'are' : 'is'} highlighted at the top. Verify completion below to mark {pendingVerifyCount > 1 ? 'them' : 'it'} as completed.
-            </span>
-          </div>
-          {statusFilter !== 'pending_verification' && (
-            <button
-              type="button"
-              onClick={() => setStatusFilter('pending_verification')}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer transition"
-            >
-              Show Pending Only
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Violations Table / List */}
       <div className="bg-white dark:bg-[#1B1714] rounded-2xl border border-stone-200 dark:border-[#383028] shadow-sm overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-200 dark:border-[#383028] flex flex-wrap items-center justify-between gap-3 bg-stone-50/50 dark:bg-[#201C18]">
