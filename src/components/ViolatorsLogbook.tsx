@@ -1033,11 +1033,6 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                           )}
 
                           {/* Completion or Started sub-label */}
-                          {effStatus === 'pending_verification' && (
-                            <div className="text-[10px] text-amber-800 dark:text-[#F3CE75] font-semibold">
-                              Awaiting staff verification
-                            </div>
-                          )}
                           {effStatus === 'completed' && record.completed_at && (
                             <div className="text-[10px] text-stone-400 dark:text-[#8F8275]">
                               Done at: {formatTimestampPHT(record.completed_at)}
