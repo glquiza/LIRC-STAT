@@ -729,7 +729,7 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
       ===================================================================== */}
       <div className="literary-card p-5 sm:p-6 bg-gradient-to-r from-white via-[#FAF5EE] to-white dark:from-[#1C1814] dark:via-[#241F1A] dark:to-[#1C1814] border-[#E6D7C3] dark:border-[#383028] shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
+          <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center justify-center text-[#A83232] dark:text-[#E25D5D] shadow-2xs shrink-0">
               <SlidersHorizontal className="w-6 h-6" />
             </div>
@@ -742,9 +742,6 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
                   Librarian Administrator
                 </span>
               </div>
-              <p className="text-xs sm:text-sm text-[#6E665E] dark:text-[#A6998C] mt-1 max-w-2xl">
-                Centralized institutional configuration for weekly operating schedule closures, dynamic 30-minute time intervals, and library monitored areas.
-              </p>
             </div>
           </div>
 
