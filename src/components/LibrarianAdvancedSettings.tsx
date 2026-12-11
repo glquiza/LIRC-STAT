@@ -744,21 +744,21 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
           </div>
 
           {/* Section Pill Switcher */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-white dark:bg-[#1A1612] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs w-fit max-w-full">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-1 p-1 rounded-2xl bg-white dark:bg-[#1A1612] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs w-full">
             <button
               type="button"
               onClick={() => setActiveSection('closures')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+              className={`w-full h-9 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                 activeSection === 'closures'
                   ? 'bg-[#A83232] text-white shadow-2xs'
                   : 'text-[#6E665E] dark:text-[#A6998C] hover:text-[#332F2B] dark:hover:text-white'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Weekly Day Closures</span>
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Weekly Day Closures</span>
               {closedDaysOfWeek.length > 0 && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  className={`min-w-[20px] h-5 inline-flex items-center justify-center px-1.5 rounded-full text-[10px] font-bold shrink-0 ${
                     activeSection === 'closures'
                       ? 'bg-white text-[#A83232]'
                       : 'bg-[#A83232] text-white'
@@ -772,17 +772,17 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
             <button
               type="button"
               onClick={() => setActiveSection('hour_closures')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+              className={`w-full h-9 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                 activeSection === 'hour_closures'
                   ? 'bg-[#A83232] text-white shadow-2xs'
                   : 'text-[#6E665E] dark:text-[#A6998C] hover:text-[#332F2B] dark:hover:text-white'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Temporary Hour Closure</span>
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Temporary Hour Closure</span>
               {hourClosuresList.length > 0 && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  className={`min-w-[20px] h-5 inline-flex items-center justify-center px-1.5 rounded-full text-[10px] font-bold shrink-0 ${
                     activeSection === 'hour_closures'
                       ? 'bg-white text-[#A83232]'
                       : 'bg-[#A83232] text-white'
@@ -796,16 +796,16 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
             <button
               type="button"
               onClick={() => setActiveSection('intervals')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+              className={`w-full h-9 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                 activeSection === 'intervals'
                   ? 'bg-[#A83232] text-white shadow-2xs'
                   : 'text-[#6E665E] dark:text-[#A6998C] hover:text-[#332F2B] dark:hover:text-white'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Time Intervals</span>
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Time Intervals</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`min-w-[20px] h-5 inline-flex items-center justify-center px-1.5 rounded-full text-[10px] font-bold shrink-0 ${
                   activeSection === 'intervals'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C]'
@@ -818,16 +818,16 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
             <button
               type="button"
               onClick={() => setActiveSection('areas')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+              className={`w-full h-9 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                 activeSection === 'areas'
                   ? 'bg-[#A83232] text-white shadow-2xs'
                   : 'text-[#6E665E] dark:text-[#A6998C] hover:text-[#332F2B] dark:hover:text-white'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Library Areas</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Library Areas</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                className={`min-w-[20px] h-5 inline-flex items-center justify-center px-1.5 rounded-full text-[10px] font-bold shrink-0 ${
                   activeSection === 'areas'
                     ? 'bg-white/20 text-white'
                     : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#6E665E] dark:text-[#A6998C]'
@@ -840,14 +840,14 @@ export const LibrarianAdvancedSettings: React.FC<LibrarianAdvancedSettingsProps>
             <button
               type="button"
               onClick={() => setActiveSection('population')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition ${
+              className={`w-full h-9 px-2.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                 activeSection === 'population'
                   ? 'bg-[#A83232] text-white shadow-2xs'
                   : 'text-[#6E665E] dark:text-[#A6998C] hover:text-[#332F2B] dark:hover:text-white'
               }`}
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>Report Info</span>
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Report Info</span>
             </button>
           </div>
         </div>
