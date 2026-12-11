@@ -100,9 +100,10 @@ export async function fetchAllUserProfiles(
 
   const res = await fetchAllPages<UserProfile>((from, to, includeExactCount) =>
     withTimeout(
-      supabase
-        .from('user_profiles')
-        .select('*', includeExactCount ? { count: 'exact' } : undefined)
+      (includeExactCount
+        ? supabase.from('user_profiles').select('*', { count: 'exact' })
+        : supabase.from('user_profiles').select('*')
+      )
         .order('created_at', { ascending: asc })
         .order('id', { ascending: asc })
         .range(from, to),
@@ -154,7 +155,7 @@ export async function fetchStaffRosterProfiles(
     (u) => u.shift_schedule !== 'REMOVED' && !isCarrierProfile(u)
   ).length;
 
-  if (!primary.data || nonCarrierCount <= 1) {
+  if (!primary.data || !primary.complete || nonCarrierCount <= 1) {
     const dir = await fetchAllLoginDirectoryRows(supabase, 8000);
     if (dir.rows.length > 0) {
       const existingIds = new Set(profiles.map((p) => p.id));
