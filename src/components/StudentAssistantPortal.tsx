@@ -1422,11 +1422,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       return;
     }
 
-    if (!myActiveSession && todayWholeDaySuspension.isBlocked) {
-      showToast('error', todayWholeDaySuspension.reasonMessage);
-      return;
-    }
-
     // Resolve target area ID: map any legacy/mock IDs (>= 9000) to actual database IDs
     let targetAreaId = Number(area.id);
     if (isNaN(targetAreaId) || targetAreaId >= 9000 || targetAreaId <= 0) {
@@ -3007,16 +3002,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           <Lock className="w-3.5 h-3.5 shrink-0" />
                           <span>Exit {currentEnteredAreaName} First</span>
                         </button>
-                      ) : sched.requiresStatistics && todayWholeDaySuspension.isBlocked ? (
-                        <button
-                          type="button"
-                          disabled
-                          title={todayWholeDaySuspension.reasonMessage}
-                          className="px-3.5 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold inline-flex items-center gap-1.5 cursor-not-allowed whitespace-nowrap opacity-80"
-                        >
-                          <Lock className="w-3.5 h-3.5 shrink-0" />
-                          <span>Suspended Today</span>
-                        </button>
                       ) : sched.requiresStatistics ? (
                         <button
                           type="button"
@@ -3952,16 +3937,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           >
                             <Lock className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">Exit {currentEnteredAreaName} First</span>
-                          </button>
-                        ) : todayWholeDaySuspension.isBlocked ? (
-                          <button
-                            type="button"
-                            disabled
-                            title={todayWholeDaySuspension.reasonMessage}
-                            className="w-full h-10 px-4 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
-                          >
-                            <Lock className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Statistics Disabled Today</span>
                           </button>
                         ) : hasMonitors ? (
                           <button
@@ -5475,19 +5450,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               </button>
                             );
                           }
-                          if (todayWholeDaySuspension.isBlocked) {
-                            return (
-                              <button
-                                type="button"
-                                disabled
-                                title={todayWholeDaySuspension.reasonMessage}
-                                className="w-full px-3 py-1.5 rounded-lg bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
-                              >
-                                <Lock className="w-3.5 h-3.5 shrink-0" />
-                                Statistics Disabled Today
-                              </button>
-                            );
-                          }
                           return (
                             <button
                               type="button"
@@ -5556,19 +5518,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               >
                                 <Lock className="w-3.5 h-3.5 shrink-0" />
                                 Exit {currentEnteredAreaName} First
-                              </button>
-                            );
-                          }
-                          if (todayWholeDaySuspension.isBlocked) {
-                            return (
-                              <button
-                                type="button"
-                                disabled
-                                title={todayWholeDaySuspension.reasonMessage}
-                                className="w-full px-3 py-1.5 rounded-lg bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
-                              >
-                                <Lock className="w-3.5 h-3.5 shrink-0" />
-                                Statistics Disabled Today
                               </button>
                             );
                           }
