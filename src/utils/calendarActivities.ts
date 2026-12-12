@@ -43,6 +43,22 @@ export const CALENDAR_REGISTRY_USERNAME = 'cal_master_registry';
 export const CALENDAR_REGISTRY_FULL_NAME = 'CALENDAR_MASTER_REGISTRY';
 export const CALENDAR_REGISTRY_STAFF_CODE = 'CAL_REGISTRY';
 
+export function getCalendarActivitiesFromCache(): CalendarActivity[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(CALENDAR_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
 export function getTemporaryHourClosuresFromCache(): TemporaryHourClosure[] {
   if (typeof window === 'undefined') return [];
   try {

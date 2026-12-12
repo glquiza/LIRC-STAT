@@ -75,10 +75,12 @@ import {
   fetchClosedDaysOfWeek,
   fetchTemporaryHourClosures,
   formatActivityTimeRange,
+  getCalendarActivitiesFromCache,
   getClosedDaysOfWeekFromCache,
   getTemporaryHourClosuresFromCache,
   isDateWholeDaySuspended,
   isSlotExcludedByCalendar,
+  isSundayDate,
   subscribeToCalendarChanges,
   TemporaryHourClosure,
 } from '../utils/calendarActivities';
@@ -321,7 +323,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [showDutyScheduleModal, setShowDutyScheduleModal] = useState<boolean>(false);
   const [dutyScheduleTab, setDutyScheduleTab] = useState<DayGroup>('Monday');
   const [lastNotifiedScheduleKey, setLastNotifiedScheduleKey] = useState<string>('');
-  const [calendarActivities, setCalendarActivities] = useState<CalendarActivity[]>([]);
+  const [calendarActivities, setCalendarActivities] = useState<CalendarActivity[]>(() =>
+    getCalendarActivitiesFromCache()
+  );
   const [closedDaysOfWeek, setClosedDaysOfWeek] = useState<number[]>(() => getClosedDaysOfWeekFromCache());
   const [temporaryHourClosures, setTemporaryHourClosures] = useState<TemporaryHourClosure[]>(() =>
     getTemporaryHourClosuresFromCache()
@@ -351,14 +355,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [fillNotes, setFillNotes] = useState<string>('');
   const [savingFill, setSavingFill] = useState<boolean>(false);
   const [showSnakeGameModal, setShowSnakeGameModal] = useState<boolean>(false);
-
-  const openMissingSlotModal = (area: LibraryArea, slot: string, date?: string) => {
-    setFillingSlot({ area, slot, date: date || todayDate });
-    setFillCount(0);
-    setFillFacultyCount(0);
-    setFillReason('Recorded missed interval');
-    setFillNotes('');
-  };
 
   // Selected completed interval for submission in active area
   const [selectedCompletedSlot, setSelectedCompletedSlot] = useState<string | null>(null);
@@ -576,6 +572,85 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
 
   const todayDate = serverClock?.record_date || getTodayPHT();
+
+  const getSlotCalendarRestriction = useCallback(
+    (dateStr: string, slotVal?: string) => {
+      if (isSundayDate(dateStr)) {
+        return {
+          isBlocked: true,
+          reasonTitle: 'Sunday — Library Closed',
+          reasonMessage: 'Library operations and statistics entry are closed on Sundays.',
+        };
+      }
+      const wholeDay = isDateWholeDaySuspended(dateStr, calendarActivities, closedDaysOfWeek);
+      if (wholeDay.isSuspended) {
+        const title = wholeDay.activity?.title || 'Whole-Day Suspension';
+        return {
+          isBlocked: true,
+          reasonTitle: title,
+          reasonMessage:
+            wholeDay.activity?.description ||
+            `Statistics entry is disabled for ${formatShortDate(dateStr)} (${title}).`,
+        };
+      }
+      if (slotVal) {
+        const slotExcl = isSlotExcludedByCalendar(
+          dateStr,
+          slotVal,
+          calendarActivities,
+          closedDaysOfWeek,
+          temporaryHourClosures
+        );
+        if (slotExcl.isExcluded) {
+          const title = slotExcl.activity?.title || 'Suspended / Closed Period';
+          const rangeText = slotExcl.activity
+            ? formatActivityTimeRange(slotExcl.activity)
+            : formatSlotRangeLabel(slotVal, timeSlots);
+          return {
+            isBlocked: true,
+            reasonTitle: title,
+            reasonMessage: `Statistics entry is disabled during "${title}" (${rangeText}).`,
+          };
+        }
+      }
+      return {
+        isBlocked: false,
+        reasonTitle: '',
+        reasonMessage: '',
+      };
+    },
+    [calendarActivities, closedDaysOfWeek, temporaryHourClosures, timeSlots]
+  );
+
+  const todayWholeDaySuspension = useMemo(() => {
+    const dayCheck = getSlotCalendarRestriction(todayDate);
+    if (dayCheck.isBlocked) return dayCheck;
+    if (
+      timeSlots.length > 0 &&
+      timeSlots.every((s) => getSlotCalendarRestriction(todayDate, s.value).isBlocked)
+    ) {
+      return {
+        isBlocked: true,
+        reasonTitle: 'All Operating Hours Suspended / Closed',
+        reasonMessage: `All time intervals on ${formatShortDate(todayDate)} are suspended or closed in the Calendar of Activities.`,
+      };
+    }
+    return dayCheck;
+  }, [getSlotCalendarRestriction, todayDate, timeSlots]);
+
+  const openMissingSlotModal = (area: LibraryArea, slot: string, date?: string) => {
+    const targetDate = date || todayDate;
+    const restriction = getSlotCalendarRestriction(targetDate, slot);
+    if (restriction.isBlocked) {
+      showToast('error', restriction.reasonMessage);
+      return;
+    }
+    setFillingSlot({ area, slot, date: targetDate });
+    setFillCount(0);
+    setFillFacultyCount(0);
+    setFillReason('Recorded missed interval');
+    setFillNotes('');
+  };
 
   // Track shifts where the Student Assistant has clicked "Enter Area" for today
   const [enteredShiftIds, setEnteredShiftIds] = useState<Set<string>>(() => {
@@ -1182,10 +1257,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   useEffect(() => {
     if (!activeArea) return;
     const firstOpen = timeSlots.find(
-      (s) => !todayLookup.byAreaSlot.has(`${activeArea.id}|${s.value}`)
+      (s) =>
+        !todayLookup.byAreaSlot.has(`${activeArea.id}|${s.value}`) &&
+        !getSlotCalendarRestriction(todayDate, s.value).isBlocked
     );
-    setFallbackSlot(firstOpen ? firstOpen.value : timeSlots[timeSlots.length - 1]?.value || '17:30');
-  }, [activeArea, todayLookup, timeSlots]);
+    const anyOpen = timeSlots.find((s) => !getSlotCalendarRestriction(todayDate, s.value).isBlocked);
+    setFallbackSlot(
+      firstOpen
+        ? firstOpen.value
+        : anyOpen
+        ? anyOpen.value
+        : timeSlots[timeSlots.length - 1]?.value || '17:30'
+    );
+  }, [activeArea, todayLookup, timeSlots, getSlotCalendarRestriction, todayDate]);
 
   const todayMissingList = useMemo(() => {
     const missing: Array<{ area: LibraryArea; slot: string; slotLabel: string }> = [];
@@ -1335,6 +1419,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     // If this is a non-statistical station, handle station entry instead of starting headcount session
     if (isNonStatisticalArea(area.id) || !doesAreaRequireStatistics(area.id, area.name)) {
       handleEnterStationArea(area);
+      return;
+    }
+
+    if (!myActiveSession && todayWholeDaySuspension.isBlocked) {
+      showToast('error', todayWholeDaySuspension.reasonMessage);
       return;
     }
 
@@ -1652,20 +1741,26 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   };
 
   // 30-Minute Schedule Interval Logic:
-  // Student Assistants can only enter headcount once the 30-minute interval has completed.
+  // Student Assistants can only enter headcount once the 30-minute interval has completed,
+  // and never during suspended/closed dates or time periods.
   const completedSlotsToday = useMemo(() => {
-    if (!intervalCountdown.isOperatingHours) {
-      return timeSlots.map((s) => s.value);
-    }
-    if (!intervalCountdown.hasAnyIntervalCompleted) {
+    if (todayWholeDaySuspension.isBlocked) {
       return [];
     }
-    return getCompletedSlotsUpTo(intervalCountdown.latestCompletedSlot, timeSlots);
+    const rawCompleted = !intervalCountdown.isOperatingHours
+      ? timeSlots.map((s) => s.value)
+      : !intervalCountdown.hasAnyIntervalCompleted
+      ? []
+      : getCompletedSlotsUpTo(intervalCountdown.latestCompletedSlot, timeSlots);
+    return rawCompleted.filter((slotVal) => !getSlotCalendarRestriction(todayDate, slotVal).isBlocked);
   }, [
+    todayWholeDaySuspension.isBlocked,
     intervalCountdown.isOperatingHours,
     intervalCountdown.hasAnyIntervalCompleted,
     intervalCountdown.latestCompletedSlot,
     timeSlots,
+    getSlotCalendarRestriction,
+    todayDate,
   ]);
 
   const areaRecordedCompletedSlots = useMemo(() => {
@@ -1723,8 +1818,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     ? todayLookup.byAreaSlot.get(`${activeArea.id}|${effectiveTargetSlot}`) || null
     : null;
 
-  // Whether headcount entry is locked because the interval is currently underway
+  // Whether headcount entry is locked because the interval is underway or suspended/closed in Calendar
   const isSubmissionLocked = useMemo(() => {
+    if (todayWholeDaySuspension.isBlocked) return true;
+    const targetedSlot = intervalCountdown.isOperatingHours ? effectiveTargetSlot : fallbackSlot;
+    if (getSlotCalendarRestriction(todayDate, targetedSlot).isBlocked) return true;
     if (!intervalCountdown.isOperatingHours) return false;
     // Before first interval completes: interval is still running
     if (!intervalCountdown.hasAnyIntervalCompleted) return true;
@@ -1734,6 +1832,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     if (!selectedCompletedSlot && areaPendingCompletedSlots.length === 0) return true;
     return false;
   }, [
+    todayWholeDaySuspension.isBlocked,
+    getSlotCalendarRestriction,
+    todayDate,
+    fallbackSlot,
     intervalCountdown.isOperatingHours,
     intervalCountdown.hasAnyIntervalCompleted,
     intervalCountdown.totalMinutes,
@@ -1746,6 +1848,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const handleSubmitOccupancy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeArea || !myActiveSession) return;
+    const targetSlotToSubmit = intervalCountdown.isOperatingHours
+      ? effectiveTargetSlot
+      : fallbackSlot;
+    const slotRestriction = getSlotCalendarRestriction(todayDate, targetSlotToSubmit);
+    if (todayWholeDaySuspension.isBlocked || slotRestriction.isBlocked) {
+      showToast(
+        'error',
+        slotRestriction.isBlocked
+          ? slotRestriction.reasonMessage
+          : todayWholeDaySuspension.reasonMessage
+      );
+      return;
+    }
     if (isSubmissionLocked) {
       showToast('error', 'Headcount entry is locked until the 30-minute interval has concluded.');
       return;
@@ -1762,9 +1877,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const cleanCount = Math.max(0, Math.round(studentCount));
     const cleanFacultyCount = Math.max(0, Math.round(facultyCount));
     const cleanNotes = encodeRecordNotesWithFaculty(notes.trim(), cleanFacultyCount);
-    const targetSlotToSubmit = intervalCountdown.isOperatingHours
-      ? effectiveTargetSlot
-      : fallbackSlot;
 
     const nowIso = new Date().toISOString();
     const validSessionId = myActiveSession?.id && myActiveSession.id > 0 ? myActiveSession.id : null;
@@ -1957,6 +2069,20 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   };
 
   const handleSaveInlineCount = async (recordId: number, countToSave: number) => {
+    const existingTarget =
+      todayRecords.find((r) => r.id === recordId) ||
+      historyRecords.find((r) => r.id === recordId);
+    if (existingTarget) {
+      const restriction = getSlotCalendarRestriction(
+        existingTarget.record_date,
+        existingTarget.time_slot
+      );
+      if (restriction.isBlocked) {
+        setInlineEditId(null);
+        showToast('error', restriction.reasonMessage);
+        return;
+      }
+    }
     if (Number.isNaN(countToSave) || countToSave < 0) {
       showToast('error', 'Please enter a valid count (0 or greater).');
       return;
@@ -1964,9 +2090,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     setSavingInline(true);
     const cleanCount = Math.max(0, Math.round(countToSave));
     const cleanReason = 'Direct count update by Student Assistant';
-    const existingTarget =
-      todayRecords.find((r) => r.id === recordId) ||
-      historyRecords.find((r) => r.id === recordId);
     const nowIso = new Date().toISOString();
 
     // Immediate optimistic update in state and persistent offline storage
@@ -2082,6 +2205,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   };
 
   const openEditRecordModal = (rec: OccupancyRecord) => {
+    const restriction = getSlotCalendarRestriction(rec.record_date, rec.time_slot);
+    if (restriction.isBlocked) {
+      showToast('error', restriction.reasonMessage);
+      return;
+    }
     setEditingRecord(rec);
     setEditCount(rec.occupancy_count);
     setEditFacultyCount(getRecordFacultyCount(rec));
@@ -2092,6 +2220,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const handleSaveEditedRecord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRecord) return;
+    const restriction = getSlotCalendarRestriction(editingRecord.record_date, editingRecord.time_slot);
+    if (restriction.isBlocked) {
+      setEditingRecord(null);
+      showToast('error', restriction.reasonMessage);
+      return;
+    }
     if (Number.isNaN(editCount) || editCount < 0) {
       showToast('error', 'Please enter a valid student count (0 or greater).');
       return;
@@ -2234,6 +2368,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const handleSaveMissingSlot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fillingSlot) return;
+    const restriction = getSlotCalendarRestriction(fillingSlot.date, fillingSlot.slot);
+    if (restriction.isBlocked) {
+      setFillingSlot(null);
+      showToast('error', restriction.reasonMessage);
+      return;
+    }
     if (Number.isNaN(fillCount) || fillCount < 0 || fillCount > 2000) {
       showToast('error', 'Please enter a valid student headcount between 0 and 2,000.');
       return;
@@ -2867,6 +3007,16 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           <Lock className="w-3.5 h-3.5 shrink-0" />
                           <span>Exit {currentEnteredAreaName} First</span>
                         </button>
+                      ) : sched.requiresStatistics && todayWholeDaySuspension.isBlocked ? (
+                        <button
+                          type="button"
+                          disabled
+                          title={todayWholeDaySuspension.reasonMessage}
+                          className="px-3.5 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold inline-flex items-center gap-1.5 cursor-not-allowed whitespace-nowrap opacity-80"
+                        >
+                          <Lock className="w-3.5 h-3.5 shrink-0" />
+                          <span>Suspended Today</span>
+                        </button>
                       ) : sched.requiresStatistics ? (
                         <button
                           type="button"
@@ -3361,183 +3511,219 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           })()}
 
           {/* 30-Minute Interval Status & Visual Progress Widget */}
-          <div className="relative overflow-hidden rounded-2xl p-3.5 sm:p-4 bg-white dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 transition-all">
-            {/* Left side: Visual Icon + Clean Interval Range + Status Pill */}
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs transition-colors ${
+          {(() => {
+            const activeSlotCheck = todayWholeDaySuspension.isBlocked
+              ? todayWholeDaySuspension
+              : getSlotCalendarRestriction(
+                  todayDate,
                   !isSubmissionLocked
-                    ? 'bg-[#F1F5EE] dark:bg-[#1A2616] text-[#455436] dark:text-[#90D26D] border border-[#71865A]/40'
-                    : intervalCountdown.isDueSoon
-                    ? 'bg-[#FEF9EC] dark:bg-[#2F210C] text-[#A83232] dark:text-[#F5A3A3] border border-[#A83232]/40'
-                    : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#8C6514] dark:text-[#E7B84B] border border-[#D6C3A9] dark:border-[#42382F]'
-                }`}
-              >
-                {!isSubmissionLocked ? (
-                  <CheckCircle2 className="w-5 h-5 text-[#455436] dark:text-[#90D26D]" />
-                ) : (
-                  <Clock className={`w-5 h-5 ${intervalCountdown.isDueSoon ? 'animate-pulse text-[#A83232] dark:text-[#F5A3A3]' : 'text-[#8C6514] dark:text-[#E7B84B]'}`} />
-                )}
-              </div>
+                    ? effectiveTargetSlot
+                    : intervalCountdown.underwaySlot || fallbackSlot
+                );
+            const isPeriodBlocked = activeSlotCheck.isBlocked;
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-heading font-extrabold text-sm sm:text-base text-[#332F2B] dark:text-[#FFFFFF] tracking-tight">
-                    {!isSubmissionLocked
-                      ? formatSlotRangeLabel(effectiveTargetSlot)
-                      : formatSlotRangeLabel(intervalCountdown.underwaySlot)}
-                  </span>
-                  {!isSubmissionLocked ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#EBF4E5] dark:bg-[#1B2817] text-[#3B6E22] dark:text-[#90D26D] border border-[#71865A]/30">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#3B6E22] dark:bg-[#90D26D] animate-ping" />
-                      Ready for Entry
-                    </span>
-                  ) : intervalCountdown.isDueSoon ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD]/60 animate-pulse">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#A83232] dark:bg-[#F5A3A3]" />
-                      Unlocking Soon
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FEF9EC] dark:bg-[#2A2012] text-[#8C6514] dark:text-[#F5D075] border border-[#E7B84B]/40">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#E7B84B]" />
-                      In Progress
-                    </span>
-                  )}
-                </div>
-
-                <div className="text-xs text-[#7D7063] dark:text-[#A89C8F] font-medium mt-0.5 flex items-center gap-2">
-                  {!isSubmissionLocked ? (
-                    <span className="text-[#455436] dark:text-[#90D26D] font-semibold">Headcount entry unlocked</span>
-                  ) : (
-                    <span>Unlocks at <strong className="font-stat text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.nextUnlockTimeFormatted}</strong></span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Right side: Visual Progress & Prominent Countdown Box */}
-            <div className="flex items-center gap-3 sm:gap-4 md:w-80 shrink-0">
-              {/* Progress Bar with Percentage */}
-              <div className="flex-1 space-y-1">
-                <div className="flex items-center justify-between text-[11px] font-stat text-[#7D7063] dark:text-[#A89C8F]">
-                  <span className="font-medium">Progress</span>
-                  <span className="font-bold text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.progressPercent}%</span>
-                </div>
-                <div className="relative w-full h-2.5 pr-1">
-                  <div className="w-full h-full rounded-full bg-[#EFE6D8] dark:bg-[#2C241E] overflow-hidden p-0.5">
-                    <div
-                      className={`h-full rounded-full transition-all duration-1000 ${
-                        !isSubmissionLocked
-                          ? 'bg-gradient-to-r from-[#71865A] to-[#455436]'
-                          : intervalCountdown.isDueSoon
-                          ? 'bg-gradient-to-r from-[#E7B84B] to-[#A83232]'
-                          : 'bg-gradient-to-r from-[#8C6514] via-[#B88728] to-[#71865A]'
-                      }`}
-                      style={{ width: `${intervalCountdown.progressPercent}%` }}
-                    />
-                  </div>
-                  {/* Small cave background opening at the right end of the bar */}
+            return (
+              <div className="relative overflow-hidden rounded-2xl p-3.5 sm:p-4 bg-white dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 transition-all">
+                {/* Left side: Visual Icon + Clean Interval Range + Status Pill */}
+                <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-[5]"
-                    aria-hidden="true"
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs transition-colors ${
+                      isPeriodBlocked
+                        ? 'bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD] dark:border-[#6B2A2A]'
+                        : !isSubmissionLocked
+                        ? 'bg-[#F1F5EE] dark:bg-[#1A2616] text-[#455436] dark:text-[#90D26D] border border-[#71865A]/40'
+                        : intervalCountdown.isDueSoon
+                        ? 'bg-[#FEF9EC] dark:bg-[#2F210C] text-[#A83232] dark:text-[#F5A3A3] border border-[#A83232]/40'
+                        : 'bg-[#FAF5EE] dark:bg-[#25201A] text-[#8C6514] dark:text-[#E7B84B] border border-[#D6C3A9] dark:border-[#42382F]'
+                    }`}
                   >
-                    <svg width="24" height="18" viewBox="0 0 24 18" fill="none" className="overflow-visible">
-                      {/* Dark cozy cave interior facing left */}
-                      <path
-                        d="M7 15 C6 9 8.5 4.5 14 4.5 C19.5 4.5 22 9 21 15 Z"
-                        fill="#2A211B"
-                      />
-                      <ellipse cx="11.5" cy="11.5" rx="4.8" ry="4.2" fill="#17110D" />
-                    </svg>
+                    {isPeriodBlocked ? (
+                      <Lock className="w-5 h-5 text-[#A83232] dark:text-[#F5A3A3]" />
+                    ) : !isSubmissionLocked ? (
+                      <CheckCircle2 className="w-5 h-5 text-[#455436] dark:text-[#90D26D]" />
+                    ) : (
+                      <Clock className={`w-5 h-5 ${intervalCountdown.isDueSoon ? 'animate-pulse text-[#A83232] dark:text-[#F5A3A3]' : 'text-[#8C6514] dark:text-[#E7B84B]'}`} />
+                    )}
                   </div>
-                  {/* Animated crawling worm tip heading into the cave (click to play Snake) */}
-                  <button
-                    type="button"
-                    onClick={() => setShowSnakeGameModal(true)}
-                    title="Click to play Worm Snake Game"
-                    aria-label="Play Worm Snake Game"
-                    className="pointer-events-auto cursor-pointer absolute top-1/2 py-2.5 transition-all duration-1000 z-10 hover:scale-110 focus:outline-none touch-manipulation"
-                    style={{
-                      left: `clamp(16px, ${intervalCountdown.progressPercent}%, calc(100% - 4px))`,
-                      transform: 'translate(calc(-100% + 5px), -50%)',
-                    }}
-                  >
-                    <svg
-                      width="24"
-                      height="14"
-                      viewBox="0 0 24 14"
-                      fill="none"
-                      className="overflow-visible worm-tip-crawl drop-shadow-[0_1px_1px_rgba(51,47,43,0.22)]"
-                    >
-                      <circle cx="4.5" cy="7.5" r="2.8" className="worm-seg-1" fill="#B8E638" />
-                      <circle cx="9.5" cy="7" r="3.3" className="worm-seg-2" fill="#9ED926" />
-                      <circle cx="14.5" cy="7.35" r="3.15" className="worm-seg-3" fill="#84C419" />
-                      <g className="worm-head">
-                        <ellipse cx="19.2" cy="7.2" rx="3.6" ry="3.2" fill="#6DAE11" />
-                        <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
-                        <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
-                      </g>
-                    </svg>
-                  </button>
-                  {/* Front stone cave shell & moss cap so the worm crawls inside the opening */}
-                  <div
-                    className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-20"
-                    aria-hidden="true"
-                  >
-                    <svg
-                      width="24"
-                      height="18"
-                      viewBox="0 0 24 18"
-                      fill="none"
-                      className="overflow-visible drop-shadow-[0_1px_1px_rgba(51,47,43,0.2)]"
-                    >
-                      {/* Rocky cave hood leaving left entrance open */}
-                      <path
-                        d="M5.5 14.5 C6.5 7 9.8 2.5 15 2.5 C20.4 2.5 23 7.5 22.8 14.5 C22.7 15.6 21.8 16 20.6 16 L16.2 16 C17.8 14.4 18.2 10.2 15.6 8.2 C13.2 6.4 9.5 8 7.5 11.4 C6.8 12.6 6.2 13.7 5.5 14.5 Z"
-                        fill="#8C7A66"
-                        stroke="#5C4E40"
-                        strokeWidth="0.9"
-                        strokeLinejoin="round"
-                      />
-                      {/* Stone highlight & small sage moss cap */}
-                      <path
-                        d="M10.5 4.2 C12.5 3.1 16 3.1 18.2 4.3"
-                        stroke="#B8A690"
-                        strokeWidth="1.1"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M12.5 2.8 C14 1.6 16.5 1.8 17.8 3 C16.3 3.4 14.2 3.3 12.5 2.8 Z"
-                        fill="#71865A"
-                      />
-                    </svg>
-                  </div>
-                </div>
-              </div>
 
-              {/* Countdown / Status Box */}
-              <div className="shrink-0">
-                {!isSubmissionLocked ? (
-                  <div className="px-3 py-1.5 rounded-xl bg-[#EBF4E5] dark:bg-[#1B2817] border border-[#71865A]/40 text-[#3B6E22] dark:text-[#90D26D] flex items-center gap-1.5 shadow-2xs">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span className="text-xs font-bold font-stat uppercase tracking-wider">Unlocked</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs min-w-[95px]">
-                    <Clock className="w-4 h-4 text-[#A83232] dark:text-[#E25D5D] shrink-0" />
-                    <div className="flex flex-col text-left">
-                      <span className="text-[9px] uppercase font-bold text-[#8C7F72] dark:text-[#8E8275] tracking-wider leading-none">
-                        Remaining
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-heading font-extrabold text-sm sm:text-base text-[#332F2B] dark:text-[#FFFFFF] tracking-tight">
+                        {todayWholeDaySuspension.isBlocked
+                          ? formatShortDate(todayDate)
+                          : !isSubmissionLocked
+                          ? formatSlotRangeLabel(effectiveTargetSlot)
+                          : formatSlotRangeLabel(intervalCountdown.underwaySlot)}
                       </span>
-                      <span className="font-stat font-extrabold text-sm sm:text-base text-[#A83232] dark:text-[#E25D5D] tracking-tight leading-tight">
-                        {intervalCountdown.formattedTimeRemaining}
-                      </span>
+                      {isPeriodBlocked ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD]/80 dark:border-[#6B2A2A]">
+                          <Lock className="w-3 h-3" />
+                          Statistics Suspended
+                        </span>
+                      ) : !isSubmissionLocked ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#EBF4E5] dark:bg-[#1B2817] text-[#3B6E22] dark:text-[#90D26D] border border-[#71865A]/30">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#3B6E22] dark:bg-[#90D26D] animate-ping" />
+                          Ready for Entry
+                        </span>
+                      ) : intervalCountdown.isDueSoon ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FDF3F3] dark:bg-[#331717] text-[#A83232] dark:text-[#F5A3A3] border border-[#E8BDBD]/60 animate-pulse">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#A83232] dark:bg-[#F5A3A3]" />
+                          Unlocking Soon
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FEF9EC] dark:bg-[#2A2012] text-[#8C6514] dark:text-[#F5D075] border border-[#E7B84B]/40">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#E7B84B]" />
+                          In Progress
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="text-xs text-[#7D7063] dark:text-[#A89C8F] font-medium mt-0.5 flex items-center gap-2">
+                      {isPeriodBlocked ? (
+                        <span className="text-[#A83232] dark:text-[#F5A3A3] font-semibold">
+                          {activeSlotCheck.reasonTitle} · Entry disabled
+                        </span>
+                      ) : !isSubmissionLocked ? (
+                        <span className="text-[#455436] dark:text-[#90D26D] font-semibold">Headcount entry unlocked</span>
+                      ) : (
+                        <span>Unlocks at <strong className="font-stat text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.nextUnlockTimeFormatted}</strong></span>
+                      )}
                     </div>
                   </div>
-                )}
+                </div>
+
+                {/* Right side: Visual Progress & Prominent Countdown Box */}
+                <div className="flex items-center gap-3 sm:gap-4 md:w-80 shrink-0">
+                  {/* Progress Bar with Percentage */}
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center justify-between text-[11px] font-stat text-[#7D7063] dark:text-[#A89C8F]">
+                      <span className="font-medium">Progress</span>
+                      <span className="font-bold text-[#332F2B] dark:text-[#FFFFFF]">{intervalCountdown.progressPercent}%</span>
+                    </div>
+                    <div className="relative w-full h-2.5 pr-1">
+                      <div className="w-full h-full rounded-full bg-[#EFE6D8] dark:bg-[#2C241E] overflow-hidden p-0.5">
+                        <div
+                          className={`h-full rounded-full transition-all duration-1000 ${
+                            isPeriodBlocked
+                              ? 'bg-[#C98E8E]'
+                              : !isSubmissionLocked
+                              ? 'bg-gradient-to-r from-[#71865A] to-[#455436]'
+                              : intervalCountdown.isDueSoon
+                              ? 'bg-gradient-to-r from-[#E7B84B] to-[#A83232]'
+                              : 'bg-gradient-to-r from-[#8C6514] via-[#B88728] to-[#71865A]'
+                          }`}
+                          style={{ width: `${intervalCountdown.progressPercent}%` }}
+                        />
+                      </div>
+                      {/* Small cave background opening at the right end of the bar */}
+                      <div
+                        className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-[5]"
+                        aria-hidden="true"
+                      >
+                        <svg width="24" height="18" viewBox="0 0 24 18" fill="none" className="overflow-visible">
+                          {/* Dark cozy cave interior facing left */}
+                          <path
+                            d="M7 15 C6 9 8.5 4.5 14 4.5 C19.5 4.5 22 9 21 15 Z"
+                            fill="#2A211B"
+                          />
+                          <ellipse cx="11.5" cy="11.5" rx="4.8" ry="4.2" fill="#17110D" />
+                        </svg>
+                      </div>
+                      {/* Animated crawling worm tip heading into the cave (click to play Snake) */}
+                      <button
+                        type="button"
+                        onClick={() => setShowSnakeGameModal(true)}
+                        title="Click to play Worm Snake Game"
+                        aria-label="Play Worm Snake Game"
+                        className="pointer-events-auto cursor-pointer absolute top-1/2 py-2.5 transition-all duration-1000 z-10 hover:scale-110 focus:outline-none touch-manipulation"
+                        style={{
+                          left: `clamp(16px, ${intervalCountdown.progressPercent}%, calc(100% - 4px))`,
+                          transform: 'translate(calc(-100% + 5px), -50%)',
+                        }}
+                      >
+                        <svg
+                          width="24"
+                          height="14"
+                          viewBox="0 0 24 14"
+                          fill="none"
+                          className="overflow-visible worm-tip-crawl drop-shadow-[0_1px_1px_rgba(51,47,43,0.22)]"
+                        >
+                          <circle cx="4.5" cy="7.5" r="2.8" className="worm-seg-1" fill="#B8E638" />
+                          <circle cx="9.5" cy="7" r="3.3" className="worm-seg-2" fill="#9ED926" />
+                          <circle cx="14.5" cy="7.35" r="3.15" className="worm-seg-3" fill="#84C419" />
+                          <g className="worm-head">
+                            <ellipse cx="19.2" cy="7.2" rx="3.6" ry="3.2" fill="#6DAE11" />
+                            <circle cx="20.6" cy="6.2" r="0.85" fill="#FAF5EE" />
+                            <circle cx="20.85" cy="6.2" r="0.4" fill="#1E1914" />
+                          </g>
+                        </svg>
+                      </button>
+                      {/* Front stone cave shell & moss cap so the worm crawls inside the opening */}
+                      <div
+                        className="pointer-events-none absolute right-[-3px] top-1/2 -translate-y-1/2 z-20"
+                        aria-hidden="true"
+                      >
+                        <svg
+                          width="24"
+                          height="18"
+                          viewBox="0 0 24 18"
+                          fill="none"
+                          className="overflow-visible drop-shadow-[0_1px_1px_rgba(51,47,43,0.2)]"
+                        >
+                          {/* Rocky cave hood leaving left entrance open */}
+                          <path
+                            d="M5.5 14.5 C6.5 7 9.8 2.5 15 2.5 C20.4 2.5 23 7.5 22.8 14.5 C22.7 15.6 21.8 16 20.6 16 L16.2 16 C17.8 14.4 18.2 10.2 15.6 8.2 C13.2 6.4 9.5 8 7.5 11.4 C6.8 12.6 6.2 13.7 5.5 14.5 Z"
+                            fill="#8C7A66"
+                            stroke="#5C4E40"
+                            strokeWidth="0.9"
+                            strokeLinejoin="round"
+                          />
+                          {/* Stone highlight & small sage moss cap */}
+                          <path
+                            d="M10.5 4.2 C12.5 3.1 16 3.1 18.2 4.3"
+                            stroke="#B8A690"
+                            strokeWidth="1.1"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d="M12.5 2.8 C14 1.6 16.5 1.8 17.8 3 C16.3 3.4 14.2 3.3 12.5 2.8 Z"
+                            fill="#71865A"
+                          />
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Countdown / Status Box */}
+                  <div className="shrink-0">
+                    {isPeriodBlocked ? (
+                      <div className="px-3 py-1.5 rounded-xl bg-[#FDF3F3] dark:bg-[#331717] border border-[#E8BDBD] dark:border-[#6B2A2A] text-[#A83232] dark:text-[#F5A3A3] flex items-center gap-1.5 shadow-2xs">
+                        <Lock className="w-4 h-4" />
+                        <span className="text-xs font-bold font-stat uppercase tracking-wider">Closed</span>
+                      </div>
+                    ) : !isSubmissionLocked ? (
+                      <div className="px-3 py-1.5 rounded-xl bg-[#EBF4E5] dark:bg-[#1B2817] border border-[#71865A]/40 text-[#3B6E22] dark:text-[#90D26D] flex items-center gap-1.5 shadow-2xs">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span className="text-xs font-bold font-stat uppercase tracking-wider">Unlocked</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF5EE] dark:bg-[#25201A] border border-[#E6D7C3] dark:border-[#383028] shadow-2xs min-w-[95px]">
+                        <Clock className="w-4 h-4 text-[#A83232] dark:text-[#E25D5D] shrink-0" />
+                        <div className="flex flex-col text-left">
+                          <span className="text-[9px] uppercase font-bold text-[#8C7F72] dark:text-[#8E8275] tracking-wider leading-none">
+                            Remaining
+                          </span>
+                          <span className="font-stat font-extrabold text-sm sm:text-base text-[#A83232] dark:text-[#E25D5D] tracking-tight leading-tight">
+                            {intervalCountdown.formattedTimeRemaining}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Areas Filter Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 pb-1">
@@ -3606,6 +3792,18 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     </h3>
                   </div>
                 </div>
+
+                {todayWholeDaySuspension.isBlocked && (
+                  <div className="p-3.5 rounded-xl bg-[#FDF3F3] dark:bg-[#2D1616] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center gap-3 text-xs text-[#A83232] dark:text-[#F5A3A3] shadow-2xs">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <div>
+                      <strong className="font-semibold">
+                        Statistics Entry Disabled Today ({todayWholeDaySuspension.reasonTitle}):
+                      </strong>{' '}
+                      {todayWholeDaySuspension.reasonMessage}
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {sortedAreas.map((area) => {
@@ -3766,6 +3964,16 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           >
                             <Lock className="w-3.5 h-3.5 shrink-0" />
                             <span className="truncate">Exit {currentEnteredAreaName} First</span>
+                          </button>
+                        ) : todayWholeDaySuspension.isBlocked ? (
+                          <button
+                            type="button"
+                            disabled
+                            title={todayWholeDaySuspension.reasonMessage}
+                            className="w-full h-10 px-4 rounded-xl bg-[#FAF5EE] dark:bg-[#25201B] border border-[#E6D7C3] dark:border-[#383028] text-[#8C7F72] dark:text-[#8E8275] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                          >
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Statistics Disabled Today</span>
                           </button>
                         ) : hasMonitors ? (
                           <button
@@ -4014,14 +4222,16 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                             <span className="font-stat font-bold text-[#332F2B] whitespace-nowrap">
                               {r.occupancy_count} students
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => openEditRecordModal(r)}
-                              className="px-2.5 py-1 rounded-lg border border-[#E6D7C3] bg-[#FFFFFF] hover:bg-[#A83232] hover:border-[#A83232] hover:text-[#FFFFFF] text-[#332F2B] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                              Edit
-                            </button>
+                            {!getSlotCalendarRestriction(r.record_date, r.time_slot).isBlocked && (
+                              <button
+                                type="button"
+                                onClick={() => openEditRecordModal(r)}
+                                className="px-2.5 py-1 rounded-lg border border-[#E6D7C3] bg-[#FFFFFF] hover:bg-[#A83232] hover:border-[#A83232] hover:text-[#FFFFFF] text-[#332F2B] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                Edit
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -4185,23 +4395,45 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-[#E7B84B]" /> Interval In Progress
                 </span>
+                <span className="flex items-center gap-1">
+                  <Lock className="w-2.5 h-2.5 text-[#A83232]" /> Suspended / Closed
+                </span>
               </div>
             </div>
+
+            {todayWholeDaySuspension.isBlocked && (
+              <div className="mb-4 p-3.5 rounded-xl bg-[#FDF3F3] dark:bg-[#2D1616] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center gap-3 text-xs text-[#A83232] dark:text-[#F5A3A3]">
+                <Lock className="w-4 h-4 shrink-0" />
+                <div>
+                  <strong className="font-semibold">
+                    Statistics Entry Disabled Today ({todayWholeDaySuspension.reasonTitle}):
+                  </strong>{' '}
+                  {todayWholeDaySuspension.reasonMessage}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
               {timeSlots.map((slot) => {
                 const rec = todayLookup.byAreaSlot.get(`${activeArea.id}|${slot.value}`);
-                const isUnderway = intervalCountdown.isOperatingHours && slot.value === intervalCountdown.underwaySlot;
+                const slotRestriction = getSlotCalendarRestriction(todayDate, slot.value);
+                const isSlotSuspended = slotRestriction.isBlocked;
+                const isUnderway =
+                  !isSlotSuspended &&
+                  intervalCountdown.isOperatingHours &&
+                  slot.value === intervalCountdown.underwaySlot;
                 const isCompleted = isSlotCompleted(slot.value, intervalCountdown.totalMinutes, timeSlots);
-                const isPendingSubmission = !rec && isCompleted;
-                const isCurrent = slot.value === effectiveTargetSlot;
+                const isPendingSubmission = !rec && !isSlotSuspended && isCompleted;
+                const isCurrent = !isSlotSuspended && slot.value === effectiveTargetSlot;
                 const isSlotPendingSync = rec ? isRecordPendingSync(rec, profile.id) : false;
 
                 return (
                   <div
                     key={slot.value}
                     onClick={() => {
-                      if (rec) {
+                      if (isSlotSuspended) {
+                        showToast('error', slotRestriction.reasonMessage);
+                      } else if (rec) {
                         openEditRecordModal(rec);
                       } else if (isPendingSubmission) {
                         setSelectedCompletedSlot(slot.value);
@@ -4212,25 +4444,33 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         showToast('error', `Upcoming interval. Headcounts can only be recorded once completed at ${getSlotEndTimeLabel(slot.value, timeSlots)}.`);
                       }
                     }}
-                    className={`p-3 rounded-xl border text-xs transition flex flex-col justify-between gap-2 cursor-pointer ${
-                      rec
+                    title={isSlotSuspended ? slotRestriction.reasonMessage : undefined}
+                    className={`p-3 rounded-xl border text-xs transition flex flex-col justify-between gap-2 ${
+                      isSlotSuspended
+                        ? 'bg-stone-100/80 dark:bg-[#191512] border-stone-300/80 dark:border-[#383028] opacity-70 cursor-not-allowed'
+                        : rec
                         ? isSlotPendingSync
-                          ? 'bg-[#FEF9EC] dark:bg-[#2C2210] border-[#E7B84B]'
-                          : 'bg-[#F1F5EE] dark:bg-[#1E2B1E] border-[#71865A]/40'
+                          ? 'bg-[#FEF9EC] dark:bg-[#2C2210] border-[#E7B84B] cursor-pointer'
+                          : 'bg-[#F1F5EE] dark:bg-[#1E2B1E] border-[#71865A]/40 cursor-pointer'
                         : isPendingSubmission
                         ? isCurrent
-                          ? 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232] ring-2 ring-[#A83232]/30'
-                          : 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232]/50'
+                          ? 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232] ring-2 ring-[#A83232]/30 cursor-pointer'
+                          : 'bg-[#FDF3F3] dark:bg-[#2D1616] border-[#A83232]/50 cursor-pointer'
                         : isUnderway
-                        ? 'bg-[#FEF9EC] dark:bg-[#251D0F] border-[#E7B84B]'
-                        : 'bg-[#FFFFFF] dark:bg-[#1E1914] border-[#E6D7C3] dark:border-[#383028] opacity-75'
+                        ? 'bg-[#FEF9EC] dark:bg-[#251D0F] border-[#E7B84B] cursor-pointer'
+                        : 'bg-[#FFFFFF] dark:bg-[#1E1914] border-[#E6D7C3] dark:border-[#383028] opacity-75 cursor-pointer'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-stat font-semibold text-[#332F2B] dark:text-[#FFFFFF]">
                         {formatSlotRangeLabel(slot.value, timeSlots)}
                       </span>
-                      {rec ? (
+                      {isSlotSuspended ? (
+                        <span className="text-[10px] font-bold text-[#A83232] dark:text-[#F5A3A3] font-stat uppercase inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          Suspended
+                        </span>
+                      ) : rec ? (
                         isSlotPendingSync ? (
                           <span
                             className="text-[9px] font-bold text-[#7D5B06] dark:text-[#F5D075] bg-white/80 dark:bg-[#1E1914] px-1.5 py-0.5 rounded-full border border-[#E7B84B]/60 inline-flex items-center gap-1"
@@ -4276,6 +4516,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                             </span>
                           )}
                         </span>
+                      ) : isSlotSuspended ? (
+                        <span className="font-stat text-[11px] font-medium text-[#6E665E] dark:text-[#A6998C] truncate">
+                          {slotRestriction.reasonTitle}
+                        </span>
                       ) : isPendingSubmission ? (
                         <span className="font-stat text-[11px] font-bold text-[#A83232]">
                           Ready to log
@@ -4288,7 +4532,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                         <span className="font-stat font-bold text-sm text-[#6E665E]">—</span>
                       )}
 
-                      {rec ? (
+                      {rec && !isSlotSuspended ? (
                         <button
                           type="button"
                           onClick={(e) => {
@@ -4569,17 +4813,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                                       +{getRecordFacultyCount(rec)} faculty
                                     </span>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setInlineEditId(rec.id);
-                                      setInlineEditCount(rec.occupancy_count);
-                                    }}
-                                    className="opacity-70 group-hover:opacity-100 p-1 rounded-md text-[#A83232] hover:bg-[#FAF5EE] transition cursor-pointer"
-                                    title="Directly edit count inline"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                  </button>
+                                  {!getSlotCalendarRestriction(rec.record_date, rec.time_slot).isBlocked && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInlineEditId(rec.id);
+                                        setInlineEditCount(rec.occupancy_count);
+                                      }}
+                                      className="opacity-70 group-hover:opacity-100 p-1 rounded-md text-[#A83232] hover:bg-[#FAF5EE] transition cursor-pointer"
+                                      title="Directly edit count inline"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                    </button>
+                                  )}
                                 </div>
                               )}
                             </td>
@@ -4611,6 +4857,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                                   >
                                     Cancel
                                   </button>
+                                ) : getSlotCalendarRestriction(rec.record_date, rec.time_slot).isBlocked ? (
+                                  <span className="text-[11px] font-semibold text-[#8C7F72] inline-flex items-center gap-1">
+                                    <Lock className="w-3 h-3" />
+                                    Suspended
+                                  </span>
                                 ) : (
                                   <>
                                     <button
@@ -5248,6 +5499,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               </button>
                             );
                           }
+                          if (todayWholeDaySuspension.isBlocked) {
+                            return (
+                              <button
+                                type="button"
+                                disabled
+                                title={todayWholeDaySuspension.reasonMessage}
+                                className="w-full px-3 py-1.5 rounded-lg bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                              >
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                                Statistics Disabled Today
+                              </button>
+                            );
+                          }
                           return (
                             <button
                               type="button"
@@ -5316,6 +5580,19 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                               >
                                 <Lock className="w-3.5 h-3.5 shrink-0" />
                                 Exit {currentEnteredAreaName} First
+                              </button>
+                            );
+                          }
+                          if (todayWholeDaySuspension.isBlocked) {
+                            return (
+                              <button
+                                type="button"
+                                disabled
+                                title={todayWholeDaySuspension.reasonMessage}
+                                className="w-full px-3 py-1.5 rounded-lg bg-[#FAF5EE] border border-[#E6D7C3] text-[#8C7F72] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-not-allowed opacity-80"
+                              >
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                                Statistics Disabled Today
                               </button>
                             );
                           }
