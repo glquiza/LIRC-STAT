@@ -3793,18 +3793,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                   </div>
                 </div>
 
-                {todayWholeDaySuspension.isBlocked && (
-                  <div className="p-3.5 rounded-xl bg-[#FDF3F3] dark:bg-[#2D1616] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center gap-3 text-xs text-[#A83232] dark:text-[#F5A3A3] shadow-2xs">
-                    <Lock className="w-4 h-4 shrink-0" />
-                    <div>
-                      <strong className="font-semibold">
-                        Statistics Entry Disabled Today ({todayWholeDaySuspension.reasonTitle}):
-                      </strong>{' '}
-                      {todayWholeDaySuspension.reasonMessage}
-                    </div>
-                  </div>
-                )}
-
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {sortedAreas.map((area) => {
                     const areaRecsToday = todayLookup.byAreaList.get(area.id) || [];
@@ -4400,18 +4388,6 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                 </span>
               </div>
             </div>
-
-            {todayWholeDaySuspension.isBlocked && (
-              <div className="mb-4 p-3.5 rounded-xl bg-[#FDF3F3] dark:bg-[#2D1616] border border-[#E8BDBD] dark:border-[#6B2A2A] flex items-center gap-3 text-xs text-[#A83232] dark:text-[#F5A3A3]">
-                <Lock className="w-4 h-4 shrink-0" />
-                <div>
-                  <strong className="font-semibold">
-                    Statistics Entry Disabled Today ({todayWholeDaySuspension.reasonTitle}):
-                  </strong>{' '}
-                  {todayWholeDaySuspension.reasonMessage}
-                </div>
-              </div>
-            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
               {timeSlots.map((slot) => {
