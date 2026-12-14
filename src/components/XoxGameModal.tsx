@@ -1214,7 +1214,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
 
               {/* 3x3 Board */}
               <div className="flex justify-center">
-                <div className="w-full max-w-[300px] sm:max-w-[320px] aspect-square grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-[#FAF5EE] dark:bg-[#16120E] border-2 border-[#D6C3A9] dark:border-[#383028] shadow-inner">
+                <div className="w-[288px] h-[288px] sm:w-[318px] sm:h-[318px] shrink-0 grid grid-cols-3 grid-rows-3 gap-2.5 p-3 rounded-2xl bg-[#FAF5EE] dark:bg-[#16120E] border-2 border-[#D6C3A9] dark:border-[#383028] shadow-inner">
                   {activeMatch.board.map((cell, idx) => {
                     const isWinCell = Boolean(activeMatch.winLine?.includes(idx));
                     const canPlayCell = isMyTurn && cell === null;
@@ -1225,13 +1225,13 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
                         disabled={!canPlayCell}
                         onClick={() => handleCellClick(idx)}
                         aria-label={`Cell ${idx + 1}${cell ? `: ${cell}` : ''}`}
-                        className={`rounded-xl border flex items-center justify-center transition-all select-none ${
+                        className={`w-full h-full min-w-0 min-h-0 rounded-xl border flex items-center justify-center transition-colors select-none ${
                           isWinCell
-                            ? 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] ring-2 ring-[#E7B84B]/50 scale-[1.02]'
+                            ? 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] ring-2 ring-[#E7B84B]/50'
                             : cell !== null
                             ? 'bg-white dark:bg-[#241E18] border-[#E6D7C3] dark:border-[#383028]'
                             : canPlayCell
-                            ? 'bg-white dark:bg-[#241E18] border-[#D6C3A9] dark:border-[#383028] hover:border-[#A83232]/60 hover:bg-[#FFFDF9] cursor-pointer active:scale-95'
+                            ? 'bg-white dark:bg-[#241E18] border-[#D6C3A9] dark:border-[#383028] hover:border-[#A83232]/60 hover:bg-[#FFFDF9] cursor-pointer'
                             : 'bg-white/75 dark:bg-[#201A15] border-[#E6D7C3]/70 dark:border-[#383028]/70 cursor-not-allowed'
                         }`}
                       >
