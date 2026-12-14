@@ -128,13 +128,13 @@ begin
   end if;
 
   select coalesce(nullif(trim(full_name), ''), nullif(trim(p_player_x_name), ''), 'Student Assistant'),
-         coalesce(nullif(trim(staff_code), ''), coalesce(trim(p_player_x_code), ''))
+         coalesce(nullif(trim(p_player_x_code), ''), nullif(trim(staff_code), ''), '')
   into v_x_name, v_x_code
   from public.user_profiles
   where id = p_player_x_id;
 
   select coalesce(nullif(trim(full_name), ''), nullif(trim(p_player_o_name), ''), 'Student Assistant'),
-         coalesce(nullif(trim(staff_code), ''), coalesce(trim(p_player_o_code), ''))
+         coalesce(nullif(trim(p_player_o_code), ''), nullif(trim(staff_code), ''), '')
   into v_o_name, v_o_code
   from public.user_profiles
   where id = p_player_o_id;
@@ -158,10 +158,15 @@ begin
   on conflict (user_id) do update set
     full_name = excluded.full_name,
     staff_code = coalesce(nullif(excluded.staff_code, ''), public.xox_player_stats.staff_code),
-    total_matches = public.xox_player_stats.total_matches + 1,
     wins = public.xox_player_stats.wins + (case when p_result = 'x_win' then 1 else 0 end),
     losses = public.xox_player_stats.losses + (case when p_result = 'o_win' then 1 else 0 end),
     draws = public.xox_player_stats.draws + (case when p_result = 'draw' then 1 else 0 end),
+    total_matches = (
+      public.xox_player_stats.wins
+      + public.xox_player_stats.losses
+      + public.xox_player_stats.draws
+      + 1
+    ),
     updated_at = now();
 
   -- Update Player O stats
@@ -180,10 +185,15 @@ begin
   on conflict (user_id) do update set
     full_name = excluded.full_name,
     staff_code = coalesce(nullif(excluded.staff_code, ''), public.xox_player_stats.staff_code),
-    total_matches = public.xox_player_stats.total_matches + 1,
     wins = public.xox_player_stats.wins + (case when p_result = 'o_win' then 1 else 0 end),
     losses = public.xox_player_stats.losses + (case when p_result = 'x_win' then 1 else 0 end),
     draws = public.xox_player_stats.draws + (case when p_result = 'draw' then 1 else 0 end),
+    total_matches = (
+      public.xox_player_stats.wins
+      + public.xox_player_stats.losses
+      + public.xox_player_stats.draws
+      + 1
+    ),
     updated_at = now();
 
   return true;

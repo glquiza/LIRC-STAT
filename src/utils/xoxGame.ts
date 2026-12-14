@@ -1,7 +1,11 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
 import { parseStaffAccount } from './invitationWorkflow';
-import { isNativeEndpointUnavailable, markNativeEndpointUnavailable } from './supabasePagination';
+import {
+  clearNativeEndpointUnavailable,
+  isNativeEndpointUnavailable,
+  markNativeEndpointUnavailable,
+} from './supabasePagination';
 
 export type XoxSymbol = 'X' | 'O';
 export type XoxCell = XoxSymbol | null;
@@ -154,6 +158,19 @@ export function sortXoxLeaderboard(entries: XoxLeaderboardEntry[]): XoxLeaderboa
   });
 }
 
+function normalizeLeaderboardEntry(entry: XoxLeaderboardEntry): XoxLeaderboardEntry {
+  const wins = Math.max(0, Math.floor(Number(entry.wins) || 0));
+  const losses = Math.max(0, Math.floor(Number(entry.losses) || 0));
+  const draws = Math.max(0, Math.floor(Number(entry.draws) || 0));
+  return {
+    ...entry,
+    wins,
+    losses,
+    draws,
+    totalMatches: wins + losses + draws,
+  };
+}
+
 export function invalidateXoxLeaderboardCache(): void {
   leaderboardMemo = null;
 }
@@ -186,6 +203,11 @@ export async function fetchXoxLeaderboard(
     const entriesByUser = new Map<string, XoxLeaderboardEntry>();
     let usingDatabase = false;
 
+    if (options?.forceFresh) {
+      clearNativeEndpointUnavailable('xox_player_stats');
+      clearNativeEndpointUnavailable('record_xox_match_result');
+    }
+
     if (!isNativeEndpointUnavailable('xox_player_stats')) {
       try {
         const { data, error } = await supabase
@@ -204,16 +226,16 @@ export async function fetchXoxLeaderboard(
           const nextLocalMap: Record<string, XoxLeaderboardEntry> = {};
           for (const row of data as any[]) {
             if (!row?.user_id) continue;
-            const entry: XoxLeaderboardEntry = {
+            const entry = normalizeLeaderboardEntry({
               userId: String(row.user_id),
               fullName: String(row.full_name || 'Student Assistant'),
               staffCode: row.staff_code ? String(row.staff_code) : undefined,
-              totalMatches: Math.max(0, Number(row.total_matches) || 0),
-              wins: Math.max(0, Number(row.wins) || 0),
-              losses: Math.max(0, Number(row.losses) || 0),
-              draws: Math.max(0, Number(row.draws) || 0),
+              totalMatches: Number(row.total_matches) || 0,
+              wins: Number(row.wins) || 0,
+              losses: Number(row.losses) || 0,
+              draws: Number(row.draws) || 0,
               updatedAt: String(row.updated_at || ''),
-            };
+            });
             entriesByUser.set(entry.userId, entry);
             nextLocalMap[entry.userId] = entry;
           }
@@ -227,7 +249,7 @@ export async function fetchXoxLeaderboard(
     if (!usingDatabase) {
       const localMap = readLocalStatsMap();
       Object.values(localMap).forEach((e) => {
-        if (e?.userId) entriesByUser.set(e.userId, e);
+        if (e?.userId) entriesByUser.set(e.userId, normalizeLeaderboardEntry(e));
       });
     }
 
@@ -260,6 +282,63 @@ export async function fetchXoxLeaderboard(
   }
 }
 
+export function applyXoxMatchToLocalFallback(params: {
+  matchId: string;
+  playerX: { userId: string; fullName: string; staffCode?: string };
+  playerO: { userId: string; fullName: string; staffCode?: string };
+  result: XoxMatchResultCode;
+}): boolean {
+  const { matchId, playerX, playerO, result } = params;
+  if (!matchId || !playerX.userId || !playerO.userId || playerX.userId === playerO.userId) {
+    return false;
+  }
+  if (hasRecordedMatchLocally(matchId)) {
+    return false;
+  }
+
+  markMatchRecordedLocally(matchId);
+
+  const nowIso = new Date().toISOString();
+  const map = readLocalStatsMap();
+  const ensure = (p: { userId: string; fullName: string; staffCode?: string }): XoxLeaderboardEntry =>
+    map[p.userId] || {
+      userId: p.userId,
+      fullName: p.fullName || 'Student Assistant',
+      staffCode: p.staffCode || '',
+      totalMatches: 0,
+      wins: 0,
+      losses: 0,
+      draws: 0,
+      updatedAt: nowIso,
+    };
+
+  const sx = normalizeLeaderboardEntry(ensure(playerX));
+  const so = normalizeLeaderboardEntry(ensure(playerO));
+  if (playerX.fullName) sx.fullName = playerX.fullName;
+  if (playerO.fullName) so.fullName = playerO.fullName;
+  if (playerX.staffCode) sx.staffCode = playerX.staffCode;
+  if (playerO.staffCode) so.staffCode = playerO.staffCode;
+  sx.updatedAt = nowIso;
+  so.updatedAt = nowIso;
+  if (result === 'x_win') {
+    sx.wins += 1;
+    so.losses += 1;
+  } else if (result === 'o_win') {
+    so.wins += 1;
+    sx.losses += 1;
+  } else {
+    sx.draws += 1;
+    so.draws += 1;
+  }
+  sx.totalMatches = sx.wins + sx.losses + sx.draws;
+  so.totalMatches = so.wins + so.losses + so.draws;
+  map[playerX.userId] = sx;
+  map[playerO.userId] = so;
+  writeLocalStatsMap(map);
+  invalidateXoxLeaderboardCache();
+  return true;
+}
+
 /**
  * Atomically record a completed XOX match outcome once across both participants.
  * Uses `record_xox_match_result` RPC (with `xox_completed_matches` primary-key deduplication).
@@ -278,45 +357,7 @@ export async function recordXoxMatchResult(
     return false;
   }
 
-  const alreadyRecordedLocally = hasRecordedMatchLocally(matchId);
-  if (!alreadyRecordedLocally) {
-    markMatchRecordedLocally(matchId);
-
-    const nowIso = new Date().toISOString();
-    const map = readLocalStatsMap();
-    const ensure = (p: { userId: string; fullName: string; staffCode?: string }): XoxLeaderboardEntry =>
-      map[p.userId] || {
-        userId: p.userId,
-        fullName: p.fullName || 'Student Assistant',
-        staffCode: p.staffCode || '',
-        totalMatches: 0,
-        wins: 0,
-        losses: 0,
-        draws: 0,
-        updatedAt: nowIso,
-      };
-
-    const sx = ensure(playerX);
-    const so = ensure(playerO);
-    sx.totalMatches += 1;
-    so.totalMatches += 1;
-    sx.updatedAt = nowIso;
-    so.updatedAt = nowIso;
-    if (result === 'x_win') {
-      sx.wins += 1;
-      so.losses += 1;
-    } else if (result === 'o_win') {
-      so.wins += 1;
-      sx.losses += 1;
-    } else {
-      sx.draws += 1;
-      so.draws += 1;
-    }
-    map[playerX.userId] = sx;
-    map[playerO.userId] = so;
-    writeLocalStatsMap(map);
-  }
-
+  applyXoxMatchToLocalFallback(params);
   invalidateXoxLeaderboardCache();
 
   if (isNativeEndpointUnavailable('record_xox_match_result')) {

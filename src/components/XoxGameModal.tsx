@@ -20,6 +20,7 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
 import {
+  applyXoxMatchToLocalFallback,
   createEmptyXoxBoard,
   evaluateXoxBoard,
   fetchXoxLeaderboard,
@@ -135,6 +136,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
   const activeTabRef = useRef<'play' | 'leaderboard'>('play');
   const outgoingInvitesRef = useRef<Record<string, XoxInvitation>>({});
   const recordedMatchIdsRef = useRef<Set<string>>(new Set());
+  const pendingStatsWriteRef = useRef<Promise<any> | null>(null);
   const presencePlayersRef = useRef<Map<string, XoxOnlinePlayer>>(new Map());
   const broadcastPlayersRef = useRef<Map<string, XoxOnlinePlayer & { lastSeenMs: number }>>(new Map());
   const myProfileRef = useRef<{ id: string; fullName: string; staffCode: string }>({
@@ -171,6 +173,9 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
     async (forceFresh = false) => {
       setLoadingLeaderboard(true);
       try {
+        if (pendingStatsWriteRef.current) {
+          await pendingStatsWriteRef.current.catch(() => null);
+        }
         const res = await fetchXoxLeaderboard(supabase, profile, { forceFresh });
         setLeaderboard(res.rows);
       } finally {
@@ -210,7 +215,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
 
     for (const [uid, bp] of broadcastPlayersRef.current.entries()) {
       if (uid === profile.id) continue;
-      if (now - bp.lastSeenMs > 95000 && !presencePlayersRef.current.has(uid)) {
+      if (now - bp.lastSeenMs > 180000 && !presencePlayersRef.current.has(uid)) {
         broadcastPlayersRef.current.delete(uid);
         continue;
       }
@@ -320,15 +325,26 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
       if (recordedMatchIdsRef.current.has(finishedMatch.matchId)) return;
       recordedMatchIdsRef.current.add(finishedMatch.matchId);
 
-      await recordXoxMatchResult(supabase, {
+      const writePromise = recordXoxMatchResult(supabase, {
         matchId: finishedMatch.matchId,
         playerX: finishedMatch.playerX,
         playerO: finishedMatch.playerO,
         result: finishedMatch.result,
       });
+      pendingStatsWriteRef.current = writePromise;
+      try {
+        await writePromise;
+      } finally {
+        if (pendingStatsWriteRef.current === writePromise) {
+          pendingStatsWriteRef.current = null;
+        }
+      }
 
       sendSignal('xox_stats_sync', {
         matchId: finishedMatch.matchId,
+        playerX: finishedMatch.playerX,
+        playerO: finishedMatch.playerO,
+        result: finishedMatch.result,
         fromUserId: profile.id,
       });
 
@@ -561,6 +577,14 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
       }
 
       if (event === 'xox_stats_sync') {
+        if (payload?.matchId && payload?.playerX && payload?.playerO && payload?.result) {
+          applyXoxMatchToLocalFallback({
+            matchId: String(payload.matchId),
+            playerX: payload.playerX,
+            playerO: payload.playerO,
+            result: payload.result,
+          });
+        }
         invalidateXoxLeaderboardCache();
         if (activeTabRef.current === 'leaderboard') {
           void loadLeaderboard(true);
@@ -1282,56 +1306,69 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
                   </div>
 
                   <div className="max-h-[340px] overflow-y-auto divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]/70">
-                    {leaderboard.map((entry, idx) => {
-                      const rank = idx + 1;
-                      const isSelf = entry.userId === profile.id;
-                      return (
-                        <div
-                          key={entry.userId}
-                          className={`grid grid-cols-[36px_minmax(0,1fr)_52px_34px_34px_34px] items-center px-2.5 py-2 text-xs ${
-                            isSelf
-                              ? 'bg-[#FEF9EC]/80 dark:bg-[#2A2212]/70'
-                              : 'bg-white dark:bg-[#1E1914]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-center">
-                            {rank === 1 ? (
-                              <Medal className="w-4 h-4 text-[#D99B16]" />
-                            ) : rank === 2 ? (
-                              <Medal className="w-4 h-4 text-[#8B95A1]" />
-                            ) : rank === 3 ? (
-                              <Medal className="w-4 h-4 text-[#B86E39]" />
-                            ) : (
-                              <span className="font-stat font-bold text-[11px] text-[#6E665E] dark:text-[#A6998C]">
-                                {rank}
-                              </span>
-                            )}
-                          </div>
-                          <div className="min-w-0 pr-1.5">
-                            <p className="font-semibold text-[#332F2B] dark:text-[#F0E8DE] truncate">
-                              {entry.fullName}
-                              {isSelf && (
-                                <span className="ml-1 text-[10px] font-bold text-[#A83232] dark:text-[#E25D5D]">
-                                  (You)
+                    {(() => {
+                      let currentRank = 1;
+                      return leaderboard.map((entry, idx) => {
+                        if (idx > 0) {
+                          const prev = leaderboard[idx - 1];
+                          const isTied =
+                            prev.wins === entry.wins &&
+                            prev.losses === entry.losses &&
+                            prev.totalMatches === entry.totalMatches;
+                          if (!isTied) {
+                            currentRank = idx + 1;
+                          }
+                        }
+                        const rank = currentRank;
+                        const isSelf = entry.userId === profile.id;
+                        return (
+                          <div
+                            key={entry.userId}
+                            className={`grid grid-cols-[36px_minmax(0,1fr)_52px_34px_34px_34px] items-center px-2.5 py-2 text-xs ${
+                              isSelf
+                                ? 'bg-[#FEF9EC]/80 dark:bg-[#2A2212]/70'
+                                : 'bg-white dark:bg-[#1E1914]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-center">
+                              {rank === 1 ? (
+                                <Medal className="w-4 h-4 text-[#D99B16]" />
+                              ) : rank === 2 ? (
+                                <Medal className="w-4 h-4 text-[#8B95A1]" />
+                              ) : rank === 3 ? (
+                                <Medal className="w-4 h-4 text-[#B86E39]" />
+                              ) : (
+                                <span className="font-stat font-bold text-[11px] text-[#6E665E] dark:text-[#A6998C]">
+                                  {rank}
                                 </span>
                               )}
-                            </p>
+                            </div>
+                            <div className="min-w-0 pr-1.5">
+                              <p className="font-semibold text-[#332F2B] dark:text-[#F0E8DE] truncate">
+                                {entry.fullName}
+                                {isSelf && (
+                                  <span className="ml-1 text-[10px] font-bold text-[#A83232] dark:text-[#E25D5D]">
+                                    (You)
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            <span className="text-center font-stat font-semibold text-[#332F2B] dark:text-[#F0E8DE] tabular-nums">
+                              {entry.totalMatches}
+                            </span>
+                            <span className="text-center font-stat font-bold text-[#5B940D] dark:text-[#9ED926] tabular-nums">
+                              {entry.wins}
+                            </span>
+                            <span className="text-center font-stat font-semibold text-[#A83232] dark:text-[#F59E9E] tabular-nums">
+                              {entry.losses}
+                            </span>
+                            <span className="text-center font-stat font-semibold text-[#6E665E] dark:text-[#A6998C] tabular-nums">
+                              {entry.draws}
+                            </span>
                           </div>
-                          <span className="text-center font-stat font-semibold text-[#332F2B] dark:text-[#F0E8DE] tabular-nums">
-                            {entry.totalMatches}
-                          </span>
-                          <span className="text-center font-stat font-bold text-[#5B940D] dark:text-[#9ED926] tabular-nums">
-                            {entry.wins}
-                          </span>
-                          <span className="text-center font-stat font-semibold text-[#A83232] dark:text-[#F59E9E] tabular-nums">
-                            {entry.losses}
-                          </span>
-                          <span className="text-center font-stat font-semibold text-[#6E665E] dark:text-[#A6998C] tabular-nums">
-                            {entry.draws}
-                          </span>
-                        </div>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               )}

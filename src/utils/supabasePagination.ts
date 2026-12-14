@@ -202,6 +202,10 @@ export function markNativeEndpointUnavailable(endpointKey: string, error?: any):
   }
 }
 
+export function clearNativeEndpointUnavailable(endpointKey: string): void {
+  unavailableNativeEndpoints.delete(endpointKey);
+}
+
 export async function fetchAllLoginDirectoryRows(
   supabase: SupabaseClient,
   timeoutMs = 8000,
