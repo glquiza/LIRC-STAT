@@ -2,7 +2,28 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
 import { getOperatingHoursWindow, getTimeSlotsFromCache } from './timeSlots';
 import { getTodayPHT } from './statistics';
-import { fetchAllLoginDirectoryRows } from './supabasePagination';
+import {
+  fetchAllLoginDirectoryRows,
+  invalidateLoginDirectoryCache,
+  isNativeEndpointUnavailable,
+  markNativeEndpointUnavailable,
+} from './supabasePagination';
+
+const CALENDAR_DIRECTORY_FILTER = {
+  select: 'id,username,full_name,staff_code,shift_schedule',
+  orFilter: 'username.eq.cal_master_registry,full_name.like.CALENDAR_%,staff_code.like.CAL_%',
+};
+
+async function fetchCalendarDirectoryRows(
+  supabase: SupabaseClient,
+  forceFresh = false
+) {
+  return fetchAllLoginDirectoryRows(supabase, 8000, {
+    ...CALENDAR_DIRECTORY_FILTER,
+    dedupMs: 2500,
+    forceFresh,
+  });
+}
 
 export interface CalendarActivity {
   id: string;
@@ -409,10 +430,13 @@ export function subscribeToCalendarChanges(
     window.addEventListener(CALENDAR_DOM_EVENT, calendarDomListener);
 
     sharedCalendarPollTimer = setInterval(() => {
-      if (calendarSubscribers.size > 0) {
+      if (
+        calendarSubscribers.size > 0 &&
+        (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+      ) {
         void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
       }
-    }, 20000);
+    }, 120000);
   }
 
   return () => {
@@ -841,12 +865,15 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
   };
 
   // 1. Try querying Supabase public.calendar_activities table (if table exists)
-  try {
+  if (!isNativeEndpointUnavailable('calendar_activities')) try {
     const { data, error } = await supabase
       .from('calendar_activities')
       .select('*')
       .order('activity_date', { ascending: false });
 
+    if (error) {
+      markNativeEndpointUnavailable('calendar_activities', error);
+    }
     if (!error && Array.isArray(data) && data.length > 0) {
       const seedBlacklist = new Set(INITIAL_DELETED_BLACKLIST.map((k) => k.trim().toLowerCase()));
       const itemsMap = new Map<string, CalendarActivity>();
@@ -883,7 +910,7 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
 
   // 2. Query directory carriers in user_profiles via get_login_directory
   try {
-    const { rows: dirData, error: dirError } = await fetchAllLoginDirectoryRows(supabase);
+    const { rows: dirData, error: dirError } = await fetchCalendarDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
       // First check for Master Registry carrier
       const registryRow = dirData.find(
@@ -1000,7 +1027,7 @@ export async function persistCalendarActivity(
     ]);
 
   // 1. Try native table insert/update if exists
-  try {
+  if (!isNativeEndpointUnavailable('calendar_activities')) try {
     const tablePayload = {
       title: activity.title,
       description: activity.description || '',
@@ -1024,6 +1051,8 @@ export async function persistCalendarActivity(
       if (res && !res.error && res.data) {
         savedItem.carrierId = String(res.data.id);
         nativePersisted = true;
+      } else if (res?.error) {
+        markNativeEndpointUnavailable('calendar_activities', res.error);
       }
     } else {
       const res = await withRaceTimeout(
@@ -1037,6 +1066,8 @@ export async function persistCalendarActivity(
         savedItem.id = String(res.data.id);
         savedItem.carrierId = String(res.data.id);
         nativePersisted = true;
+      } else if (res?.error) {
+        markNativeEndpointUnavailable('calendar_activities', res.error);
       }
     }
   } catch {
@@ -1068,7 +1099,8 @@ export async function persistCalendarActivity(
   const syncLegacyCarriers = async () => {
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     try {
-      const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+      invalidateLoginDirectoryCache('CAL_');
+    const { rows: dirData } = await fetchCalendarDirectoryRows(supabase, true);
       const registryRow = Array.isArray(dirData)
         ? dirData.find(
             (r: any) =>
@@ -1290,7 +1322,8 @@ export async function removeCalendarActivity(
   // 4. Synchronize Master Registry & legacy carriers asynchronously in the background
   void (async () => {
     try {
-      const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+      invalidateLoginDirectoryCache('CAL_');
+    const { rows: dirData } = await fetchCalendarDirectoryRows(supabase, true);
       if (!Array.isArray(dirData)) return;
 
       const registryRow = dirData.find(
@@ -1373,7 +1406,8 @@ export async function removeCalendarActivity(
 export async function cleanupBlacklistedCarriersIfLibrarian(supabase: SupabaseClient): Promise<void> {
   const deleted = getDeletedActivityKeys();
   try {
-    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+    invalidateLoginDirectoryCache('CAL_');
+    const { rows: dirData } = await fetchCalendarDirectoryRows(supabase, true);
     if (!Array.isArray(dirData)) return;
 
     for (const carrier of dirData) {
@@ -1435,13 +1469,15 @@ function syncLocalStorage(activities: CalendarActivity[]) {
  */
 export async function fetchClosedDaysOfWeek(supabase: SupabaseClient): Promise<number[]> {
   // 1. Try querying native table
-  try {
+  if (!isNativeEndpointUnavailable('calendar_closed_weekdays')) try {
     const { data, error } = await supabase
       .from('calendar_closed_weekdays')
       .select('day_of_week')
       .eq('is_closed', true);
 
-    if (!error && Array.isArray(data)) {
+    if (error) {
+      markNativeEndpointUnavailable('calendar_closed_weekdays', error);
+    } else if (Array.isArray(data)) {
       const days = data.map((r: any) => Number(r.day_of_week)).filter((n) => !isNaN(n) && n >= 0 && n <= 6);
       syncClosedDaysLocalStorage(days);
       return days;
@@ -1452,7 +1488,7 @@ export async function fetchClosedDaysOfWeek(supabase: SupabaseClient): Promise<n
 
   // 2. Query master registry carrier in user_profiles
   try {
-    const { rows: dirData, error: dirError } = await fetchAllLoginDirectoryRows(supabase);
+    const { rows: dirData, error: dirError } = await fetchCalendarDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
       const registryRow = dirData.find(
         (r: any) =>
@@ -1520,9 +1556,9 @@ export async function toggleClosedDayOfWeek(
   }
 
   // Fallback direct table upsert if RPC was not present
-  if (!rpcSuccess) {
+  if (!rpcSuccess && !isNativeEndpointUnavailable('calendar_closed_weekdays')) {
     try {
-      await supabase.from('calendar_closed_weekdays').upsert({
+      const res = await supabase.from('calendar_closed_weekdays').upsert({
         day_of_week: dayOfWeek,
         day_name: dayName,
         is_closed: isClosed,
@@ -1531,6 +1567,7 @@ export async function toggleClosedDayOfWeek(
         updated_by: actor.id,
         updated_by_name: actor.full_name,
       });
+      if (res?.error) markNativeEndpointUnavailable('calendar_closed_weekdays', res.error);
     } catch {
       // ignore
     }
@@ -1538,7 +1575,8 @@ export async function toggleClosedDayOfWeek(
 
   // 4. Synchronize to Master Registry Carrier in user_profiles
   try {
-    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+    invalidateLoginDirectoryCache('CAL_');
+    const { rows: dirData } = await fetchCalendarDirectoryRows(supabase, true);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>
@@ -1595,15 +1633,16 @@ export async function toggleClosedDayOfWeek(
  * Priority: native table public.calendar_temporary_hour_closures -> carrier registry -> local storage
  */
 export async function fetchTemporaryHourClosures(supabase: SupabaseClient): Promise<TemporaryHourClosure[]> {
-  // 1. Try querying native table
-  try {
+  if (!isNativeEndpointUnavailable('calendar_temporary_hour_closures')) try {
     const { data, error } = await supabase
       .from('calendar_temporary_hour_closures')
       .select('*')
       .order('day_of_week', { ascending: true })
       .order('start_time', { ascending: true });
 
-    if (!error && Array.isArray(data) && data.length > 0) {
+    if (error) {
+      markNativeEndpointUnavailable('calendar_temporary_hour_closures', error);
+    } else if (Array.isArray(data) && data.length > 0) {
       const mapped: TemporaryHourClosure[] = data.map((r: any) => ({
         id: String(r.id),
         dayOfWeek: Number(r.day_of_week),
@@ -1627,7 +1666,7 @@ export async function fetchTemporaryHourClosures(supabase: SupabaseClient): Prom
 
   // 2. Query master registry carrier in user_profiles
   try {
-    const { rows: dirData, error: dirError } = await fetchAllLoginDirectoryRows(supabase);
+    const { rows: dirData, error: dirError } = await fetchCalendarDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
       const registryRow = dirData.find(
         (r: any) =>
@@ -1706,9 +1745,8 @@ export async function saveTemporaryHourClosure(
   // 2. Broadcast across tabs & devices
   broadcastCalendarChange('UPDATE', { temporaryHourClosures: updatedList }, supabase);
 
-  // 3. Try upserting to native table
-  try {
-    await supabase.from('calendar_temporary_hour_closures').upsert({
+  if (!isNativeEndpointUnavailable('calendar_temporary_hour_closures')) try {
+    const res = await supabase.from('calendar_temporary_hour_closures').upsert({
       id: itemToSave.id,
       day_of_week: itemToSave.dayOfWeek,
       day_name: itemToSave.dayName,
@@ -1722,13 +1760,15 @@ export async function saveTemporaryHourClosure(
       updated_at: itemToSave.updatedAt,
       updated_by_name: itemToSave.updatedByName,
     });
+    if (res?.error) markNativeEndpointUnavailable('calendar_temporary_hour_closures', res.error);
   } catch {
     // ignore
   }
 
   // 4. Save to master registry carrier
   try {
-    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+    invalidateLoginDirectoryCache('CAL_');
+    const { rows: dirData } = await fetchCalendarDirectoryRows(supabase, true);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>
@@ -1795,14 +1835,16 @@ export async function deleteTemporaryHourClosure(
   syncTemporaryHourClosuresLocalStorage(updatedList);
   broadcastCalendarChange('UPDATE', { temporaryHourClosures: updatedList }, supabase);
 
-  try {
-    await supabase.from('calendar_temporary_hour_closures').delete().eq('id', id);
+  if (!isNativeEndpointUnavailable('calendar_temporary_hour_closures')) try {
+    const res = await supabase.from('calendar_temporary_hour_closures').delete().eq('id', id);
+    if (res?.error) markNativeEndpointUnavailable('calendar_temporary_hour_closures', res.error);
   } catch {
     // ignore
   }
 
   try {
-    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+    invalidateLoginDirectoryCache('CAL_');
+    const { rows: dirData } = await fetchCalendarDirectoryRows(supabase, true);
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>

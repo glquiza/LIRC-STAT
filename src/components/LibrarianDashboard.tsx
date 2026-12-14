@@ -167,7 +167,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
   useEffect(() => {
     syncClock();
-    const timer = setInterval(syncClock, 30000);
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        void syncClock();
+      }
+    }, 120000);
     return () => clearInterval(timer);
   }, [syncClock]);
 

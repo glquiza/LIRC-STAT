@@ -421,6 +421,9 @@ function bindWindowSync(supabase: SupabaseClient) {
   window.addEventListener('online', sharedFocusHandler);
 
   sharedPollTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
     const client = activeSupabaseRef || supabase;
     if (subscriberCallbacks.size > 0) {
       void refreshFromDb(client);
@@ -432,7 +435,7 @@ function bindWindowSync(supabase: SupabaseClient) {
         });
       }
     }
-  }, 15000);
+  }, 45000);
 }
 
 /**

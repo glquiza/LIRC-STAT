@@ -28,7 +28,12 @@ import {
   registerViolatorsSyncRunner,
   setViolatorsQueue,
 } from './offlineSync';
-import { fetchAllLoginDirectoryRows } from './supabasePagination';
+import {
+  fetchAllLoginDirectoryRows,
+  invalidateLoginDirectoryCache,
+  isNativeEndpointUnavailable,
+  markNativeEndpointUnavailable,
+} from './supabasePagination';
 
 export type TimerStatus = 'stopped' | 'running' | 'paused' | 'pending_verification' | 'completed';
 
@@ -482,7 +487,7 @@ export async function syncViolatorsQueue(
           let nativeOk = false;
           let nativeNetworkFail = false;
 
-          try {
+          if (!isNativeEndpointUnavailable('library_violations')) try {
             const { error: insErr } = await supabase.from('library_violations').insert([
               {
                 id: rec.id,
@@ -523,9 +528,13 @@ export async function syncViolatorsQueue(
                 nativeOk = true;
               } else if (isNetworkError(updAfterDupErr)) {
                 nativeNetworkFail = true;
+              } else {
+                markNativeEndpointUnavailable('library_violations', updAfterDupErr);
               }
             } else if (isNetworkError(insErr)) {
               nativeNetworkFail = true;
+            } else {
+              markNativeEndpointUnavailable('library_violations', insErr);
             }
           } catch (err) {
             if (isNetworkError(err)) nativeNetworkFail = true;
@@ -619,13 +628,16 @@ export async function syncViolatorsQueue(
             if (updates.completed_at !== undefined) dbPayload.completed_at = updates.completed_at;
             if (updates.notes !== undefined) dbPayload.notes = updates.notes;
 
-            const { data: updData, error: updErr } = await supabase
-              .from('library_violations')
-              .update(dbPayload)
-              .eq('id', item.violationId)
-              .select('id');
-            if (!updErr && Array.isArray(updData) && updData.length > 0) nativeOk = true;
-            else if (updErr && isNetworkError(updErr)) nativeNetworkFail = true;
+            if (!isNativeEndpointUnavailable('library_violations')) {
+              const { data: updData, error: updErr } = await supabase
+                .from('library_violations')
+                .update(dbPayload)
+                .eq('id', item.violationId)
+                .select('id');
+              if (!updErr && Array.isArray(updData) && updData.length > 0) nativeOk = true;
+              else if (updErr && isNetworkError(updErr)) nativeNetworkFail = true;
+              else if (updErr) markNativeEndpointUnavailable('library_violations', updErr);
+            }
           } catch (err) {
             if (isNetworkError(err)) nativeNetworkFail = true;
           }
@@ -675,13 +687,14 @@ export async function syncViolatorsQueue(
           let nativeOk = false;
           let tombstoneOk = false;
 
-          try {
+          if (!isNativeEndpointUnavailable('library_violations')) try {
             const { error: delErr } = await supabase
               .from('library_violations')
               .delete()
               .eq('id', item.violationId);
             if (!delErr) nativeOk = true;
             else if (isNetworkError(delErr)) nativeNetworkFail = true;
+            else markNativeEndpointUnavailable('library_violations', delErr);
           } catch (err) {
             if (isNetworkError(err)) nativeNetworkFail = true;
           }
@@ -765,6 +778,7 @@ export async function syncViolatorsQueue(
     setViolatorsQueue(mergedQueue);
 
     if (syncedCount > 0) {
+      invalidateLoginDirectoryCache('VIOL_');
       broadcastViolatorsChange('sync', null, supabase, false);
     }
     return syncedCount;
@@ -859,17 +873,25 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
 
   // Run native table select and full paginated carrier directory lookup concurrently
   const [nativeOutcome, dirOutcome] = await Promise.allSettled([
-    supabase
-      .from('library_violations')
-      .select('*')
-      .order('created_at', { ascending: false }),
-    fetchAllLoginDirectoryRows(supabase, 8000),
+    isNativeEndpointUnavailable('library_violations')
+      ? Promise.resolve({ data: null, error: null } as { data: any; error: any })
+      : supabase
+          .from('library_violations')
+          .select('*')
+          .order('created_at', { ascending: false }),
+    fetchAllLoginDirectoryRows(supabase, 8000, {
+      select: 'id,full_name,staff_code',
+      orFilter: 'full_name.like.VIOLATION_%,staff_code.like.VIOL_%',
+      dedupMs: 1500,
+    }),
   ]);
 
   let nativeSucceeded = false;
   if (nativeOutcome.status === 'fulfilled') {
     const { data, error } = nativeOutcome.value;
-    if (!error && Array.isArray(data)) {
+    if (error) {
+      markNativeEndpointUnavailable('library_violations', error);
+    } else if (Array.isArray(data)) {
       nativeSucceeded = true;
       data.forEach((d: any) => {
         const duration = Number(d.timer_duration_seconds) > 0 ? Number(d.timer_duration_seconds) : DEFAULT_TIMER_DURATION_SECONDS;

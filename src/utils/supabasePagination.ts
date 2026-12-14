@@ -131,24 +131,152 @@ export async function fetchAllUserProfiles(
  * Fetches ALL pages from `get_login_directory` (bypasses PostgREST's 1,000-row cap
  * so staff accounts and carrier records past row 1,000 are never truncated).
  */
+export interface LoginDirectoryQueryOptions {
+  /** Comma-separated PostgREST column projection to minimize egress payload. */
+  select?: string;
+  /** PostgREST `.or(...)` filter evaluated server-side on `get_login_directory`. */
+  orFilter?: string;
+  /** Single-column `.like(column, pattern)` filter evaluated server-side. */
+  like?: { column: string; pattern: string };
+  /** Optional `.not(column, 'like', pattern)` exclusion filters evaluated server-side. */
+  notLikes?: Array<{ column: string; pattern: string }>;
+  /** Reuse an in-flight or recently completed identical query within this TTL (ms). */
+  dedupMs?: number;
+  /** Bypass cached responses when a fresh read-after-write is required. */
+  forceFresh?: boolean;
+}
+
+type DirectoryQueryResult = { rows: any[]; complete: boolean; error: any };
+
+const DIRECTORY_CACHE_MAX_ENTRIES = 24;
+const inFlightDirectoryQueries = new Map<string, Promise<DirectoryQueryResult>>();
+const recentDirectoryCache = new Map<string, { expiresAt: number; result: DirectoryQueryResult }>();
+const unavailableNativeEndpoints = new Set<string>();
+
+function buildDirectoryCacheKey(options?: LoginDirectoryQueryOptions): string {
+  if (!options) return '__ALL__';
+  return JSON.stringify({
+    select: options.select || '',
+    orFilter: options.orFilter || '',
+    like: options.like ? `${options.like.column}:${options.like.pattern}` : '',
+    notLikes: (options.notLikes || []).map((n) => `${n.column}:${n.pattern}`),
+  });
+}
+
+export function invalidateLoginDirectoryCache(keySubstring?: string): void {
+  if (!keySubstring) {
+    recentDirectoryCache.clear();
+    return;
+  }
+  for (const key of recentDirectoryCache.keys()) {
+    if (key.includes(keySubstring)) {
+      recentDirectoryCache.delete(key);
+    }
+  }
+}
+
+export function isNativeEndpointError(error: any): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? '');
+  const status = Number(error.status ?? error.statusCode ?? 0);
+  const msg = String(error.message ?? error.details ?? '').toLowerCase();
+  return (
+    code === 'PGRST205' ||
+    code === 'PGRST202' ||
+    code === '42P01' ||
+    code === '42883' ||
+    status === 404 ||
+    msg.includes('could not find the table') ||
+    msg.includes('could not find the function') ||
+    (msg.includes('relation') && msg.includes('does not exist'))
+  );
+}
+
+export function isNativeEndpointUnavailable(endpointKey: string): boolean {
+  return unavailableNativeEndpoints.has(endpointKey);
+}
+
+export function markNativeEndpointUnavailable(endpointKey: string, error?: any): void {
+  if (!error || isNativeEndpointError(error)) {
+    unavailableNativeEndpoints.add(endpointKey);
+  }
+}
+
 export async function fetchAllLoginDirectoryRows(
   supabase: SupabaseClient,
-  timeoutMs = 8000
-): Promise<{ rows: any[]; complete: boolean; error: any }> {
-  const res = await fetchAllPages<any>((from, to, includeExactCount) =>
-    withTimeout(
-      supabase
-        .rpc(
-          'get_login_directory',
-          undefined,
-          includeExactCount ? { count: 'exact' } : undefined
-        )
-        .range(from, to),
-      timeoutMs
-    )
-  );
+  timeoutMs = 8000,
+  options?: LoginDirectoryQueryOptions
+): Promise<DirectoryQueryResult> {
+  const dedupMs = Math.max(0, Number(options?.dedupMs ?? 0));
+  const cacheKey = buildDirectoryCacheKey(options);
 
-  return { rows: res.rows, complete: res.complete, error: res.error };
+  if (dedupMs > 0 && !options?.forceFresh) {
+    const cached = recentDirectoryCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
+    const pending = inFlightDirectoryQueries.get(cacheKey);
+    if (pending) {
+      return pending;
+    }
+  }
+
+  const runPromise = (async (): Promise<DirectoryQueryResult> => {
+    const res = await fetchAllPages<any>((from, to, includeExactCount) => {
+      let query: any = supabase.rpc(
+        'get_login_directory',
+        undefined,
+        includeExactCount ? { count: 'exact' } : undefined
+      );
+      if (options?.orFilter) {
+        query = query.or(options.orFilter);
+      }
+      if (options?.like) {
+        query = query.like(options.like.column, options.like.pattern);
+      }
+      if (options?.notLikes && options.notLikes.length > 0) {
+        for (const nl of options.notLikes) {
+          query = query.not(nl.column, 'like', nl.pattern);
+        }
+      }
+      if (options?.select) {
+        query = query.select(options.select);
+      }
+      return withTimeout(query.range(from, to), timeoutMs);
+    });
+
+    const result: DirectoryQueryResult = {
+      rows: res.rows,
+      complete: res.complete,
+      error: res.error,
+    };
+
+    if (dedupMs > 0 && !result.error && result.complete) {
+      if (recentDirectoryCache.size >= DIRECTORY_CACHE_MAX_ENTRIES) {
+        const oldestKey = recentDirectoryCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          recentDirectoryCache.delete(oldestKey);
+        }
+      }
+      recentDirectoryCache.set(cacheKey, {
+        expiresAt: Date.now() + dedupMs,
+        result,
+      });
+    }
+
+    return result;
+  })();
+
+  if (dedupMs > 0 && !options?.forceFresh) {
+    inFlightDirectoryQueries.set(cacheKey, runPromise);
+    try {
+      return await runPromise;
+    } finally {
+      inFlightDirectoryQueries.delete(cacheKey);
+    }
+  }
+
+  return runPromise;
 }
 
 /**
@@ -170,7 +298,17 @@ export async function fetchStaffRosterProfiles(
   ).length;
 
   if (!primary.data || !primary.complete || nonCarrierCount <= 1) {
-    const dir = await fetchAllLoginDirectoryRows(supabase, 8000);
+    const dir = await fetchAllLoginDirectoryRows(supabase, 8000, {
+      notLikes: [
+        { column: 'full_name', pattern: 'VIOLATION_%' },
+        { column: 'full_name', pattern: 'CALENDAR_%' },
+        { column: 'full_name', pattern: 'SNAKE_SCORE::%' },
+        { column: 'staff_code', pattern: 'VIOL_%' },
+        { column: 'staff_code', pattern: 'CAL_%' },
+        { column: 'staff_code', pattern: 'SNAKE_SC::%' },
+      ],
+      dedupMs: 5000,
+    });
     if (dir.rows.length > 0) {
       const existingIds = new Set(profiles.map((p) => p.id));
       const nowIso = new Date().toISOString();

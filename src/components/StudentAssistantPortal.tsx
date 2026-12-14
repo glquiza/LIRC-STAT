@@ -444,9 +444,13 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   useEffect(() => {
     syncServerClock();
-    const syncTimer = setInterval(syncServerClock, 30000);
+    const syncTimer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        void syncServerClock();
+      }
+    }, 120000);
     const tickTimer = setInterval(() => setNowTick(Date.now()), 1000);
-  return () => {
+    return () => {
       clearInterval(syncTimer);
       clearInterval(tickTimer);
     };
@@ -1017,7 +1021,11 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
   useEffect(() => {
     loadDashboardData();
-    const pollTimer = setInterval(loadDashboardData, 30000);
+    const pollTimer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        void loadDashboardData();
+      }
+    }, 60000);
     return () => clearInterval(pollTimer);
   }, [loadDashboardData]);
 

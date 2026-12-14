@@ -1,7 +1,12 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
 import { isCarrierProfile, parseStaffAccount } from './invitationWorkflow';
-import { fetchAllLoginDirectoryRows } from './supabasePagination';
+import {
+  fetchAllLoginDirectoryRows,
+  invalidateLoginDirectoryCache,
+  isNativeEndpointUnavailable,
+  markNativeEndpointUnavailable,
+} from './supabasePagination';
 
 export const SNAKE_SCORE_CARRIER_PREFIX = 'SNAKE_SCORE::';
 export const SNAKE_SCORE_STAFF_PREFIX = 'SNAKE_SC::';
@@ -163,14 +168,16 @@ export async function fetchWormLeaderboard(
     });
   }
 
-  // 1. Try native worm_snake_scores table if migration is applied
-  try {
+  // 1. Try native worm_snake_scores table if migration is applied (skipped once unavailable)
+  if (!isNativeEndpointUnavailable('worm_snake_scores')) try {
     const { data, error } = await supabase
       .from('worm_snake_scores')
       .select('user_id, full_name, staff_code, highest_score, updated_at')
       .order('highest_score', { ascending: false });
 
-    if (!error && Array.isArray(data)) {
+    if (error) {
+      markNativeEndpointUnavailable('worm_snake_scores', error);
+    } else if (Array.isArray(data)) {
       for (const row of data as any[]) {
         if (!row.user_id) continue;
         mergeEntry({
@@ -188,7 +195,17 @@ export async function fetchWormLeaderboard(
 
   // 2. Query active Student Assistants and score carriers via get_login_directory
   try {
-    const { rows: dirData, error: dirErr } = await fetchAllLoginDirectoryRows(supabase);
+    const { rows: dirData, error: dirErr } = await fetchAllLoginDirectoryRows(supabase, 8000, {
+      select: 'id,full_name,staff_code,role,shift_schedule',
+      orFilter:
+        'role.eq.student_assistant,full_name.like.SNAKE_SCORE::%,staff_code.like.SNAKE_SC::%',
+      notLikes: [
+        { column: 'full_name', pattern: 'VIOLATION_%' },
+        { column: 'full_name', pattern: 'CALENDAR_%' },
+        { column: 'full_name', pattern: 'INVITE_CODE::%' },
+      ],
+      dedupMs: 5000,
+    });
     if (!dirErr && Array.isArray(dirData)) {
       for (const row of dirData as any[]) {
         const fn = String(row.full_name || '');
@@ -271,19 +288,22 @@ export async function submitWormHighScore(
   };
   saveLeaderboardCache(cache);
 
-  // 1. Try native worm_snake_scores upsert RPC if available
+  // 1. Try native worm_snake_scores upsert RPC if available (skipped once unavailable)
   let savedToNativeTable = false;
-  try {
+  if (!isNativeEndpointUnavailable('upsert_worm_snake_score')) try {
     const { error } = await supabase.rpc('upsert_worm_snake_score', {
       p_score: cleanScore,
     });
     if (!error) {
       savedToNativeTable = true;
+    } else {
+      markNativeEndpointUnavailable('upsert_worm_snake_score', error);
     }
   } catch {
     // RPC may not exist yet; use carrier fallback below
   }
 
+  invalidateLoginDirectoryCache('SNAKE_');
   if (savedToNativeTable) return;
 
   // 2. Fallback: persist score carrier via register_staff_account so all Student Assistants see it

@@ -1,6 +1,15 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
-import { fetchAllLoginDirectoryRows } from './supabasePagination';
+import {
+  fetchAllLoginDirectoryRows,
+  invalidateLoginDirectoryCache,
+} from './supabasePagination';
+
+const SETTINGS_DIRECTORY_FILTER = {
+  select: 'id,username,full_name,staff_code,shift_schedule',
+  orFilter:
+    'username.eq.inst_settings_registry,full_name.eq.INSTITUTIONAL_SETTINGS_REGISTRY,staff_code.eq.INST_SETTINGS',
+};
 
 export interface InstitutionalSettings {
   institutionName: string;
@@ -128,7 +137,10 @@ export async function fetchInstitutionalSettings(
 ): Promise<InstitutionalSettings> {
   const cached = getInstitutionalSettingsFromCache();
   try {
-    const { rows: dirData, error } = await fetchAllLoginDirectoryRows(supabase);
+    const { rows: dirData, error } = await fetchAllLoginDirectoryRows(supabase, 8000, {
+      ...SETTINGS_DIRECTORY_FILTER,
+      dedupMs: 5000,
+    });
     if (!error && Array.isArray(dirData)) {
       const row = dirData.find(
         (r: any) =>
@@ -203,7 +215,11 @@ export async function saveInstitutionalSettings(
 
   try {
     const payload = JSON.stringify(next);
-    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase);
+    invalidateLoginDirectoryCache('inst_settings_registry');
+    const { rows: dirData } = await fetchAllLoginDirectoryRows(supabase, 8000, {
+      ...SETTINGS_DIRECTORY_FILTER,
+      forceFresh: true,
+    });
     const registryRow = Array.isArray(dirData)
       ? dirData.find(
           (r: any) =>
