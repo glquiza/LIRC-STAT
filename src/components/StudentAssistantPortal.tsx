@@ -86,7 +86,7 @@ import {
 } from '../utils/calendarActivities';
 import { CalendarActivitiesModal } from './CalendarActivitiesModal';
 import { ViolatorsLogbook } from './ViolatorsLogbook';
-import { WormSnakeGameModal } from './WormSnakeGameModal';
+import { MiniGamesModal } from './MiniGamesModal';
 import { getActiveViolationsCount, subscribeToViolations } from '../utils/violatorsLogbook';
 import {
   BAGGAGE_AREA_ID,
@@ -354,7 +354,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
   const [fillReason, setFillReason] = useState<string>('Recorded missed interval');
   const [fillNotes, setFillNotes] = useState<string>('');
   const [savingFill, setSavingFill] = useState<boolean>(false);
-  const [showSnakeGameModal, setShowSnakeGameModal] = useState<boolean>(false);
+  const [showMiniGamesModal, setShowMiniGamesModal] = useState<boolean>(false);
 
   // Selected completed interval for submission in active area
   const [selectedCompletedSlot, setSelectedCompletedSlot] = useState<string | null>(null);
@@ -3622,12 +3622,12 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                           <ellipse cx="11.5" cy="11.5" rx="4.8" ry="4.2" fill="#17110D" />
                         </svg>
                       </div>
-                      {/* Animated crawling worm tip heading into the cave (click to play Snake) */}
+                      {/* Animated crawling worm tip heading into the cave (click to open Mini-Games) */}
                       <button
                         type="button"
-                        onClick={() => setShowSnakeGameModal(true)}
-                        title="Click to play Worm Snake Game"
-                        aria-label="Play Worm Snake Game"
+                        onClick={() => setShowMiniGamesModal(true)}
+                        title="Click to open Mini-Games"
+                        aria-label="Open Mini-Games"
                         className="pointer-events-auto cursor-pointer absolute top-1/2 py-2.5 transition-all duration-1000 z-10 hover:scale-110 focus:outline-none touch-manipulation"
                         style={{
                           left: `clamp(16px, ${intervalCountdown.progressPercent}%, calc(100% - 4px))`,
@@ -5758,10 +5758,10 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         todayDate={todayDate}
       />
 
-      {/* Playable Worm Snake Game Easter-Egg Modal */}
-      <WormSnakeGameModal
-        isOpen={showSnakeGameModal}
-        onClose={() => setShowSnakeGameModal(false)}
+      {/* Mini-Games Selection Modal (Snake & XOX Multiplayer) */}
+      <MiniGamesModal
+        isOpen={showMiniGamesModal}
+        onClose={() => setShowMiniGamesModal(false)}
         profile={profile}
       />
     </AcademicLayout>

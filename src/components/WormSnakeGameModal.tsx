@@ -19,6 +19,7 @@ import { UserProfile } from '../types/lirc';
 import {
   fetchWormLeaderboard,
   getPersonalStoredHighScore,
+  savePersonalStoredHighScore,
   submitWormHighScore,
   WormLeaderboardEntry,
 } from '../utils/wormLeaderboard';
@@ -26,6 +27,7 @@ import {
 interface WormSnakeGameModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onBack?: () => void;
   profile?: UserProfile;
 }
 
@@ -78,6 +80,7 @@ function spawnFood(occupied: GridPoint[]): GridPoint {
 export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   isOpen,
   onClose,
+  onBack,
   profile,
 }) => {
   const [snake, setSnake] = useState<GridPoint[]>(INITIAL_SNAKE);
@@ -101,6 +104,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   const foodRef = useRef<GridPoint>(food);
   const scoreRef = useRef<number>(0);
   const highScoreRef = useRef<number>(highScore);
+  const persistedHighScoreRef = useRef<number>(highScore);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const loadLeaderboard = useCallback(async () => {
@@ -110,6 +114,9 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       setLeaderboardEntries(ranked);
       if (profile?.id) {
         const selfEntry = ranked.find((e) => e.userId === profile.id);
+        if (selfEntry && selfEntry.highestScore > persistedHighScoreRef.current) {
+          persistedHighScoreRef.current = selfEntry.highestScore;
+        }
         if (selfEntry && selfEntry.highestScore > highScoreRef.current) {
           highScoreRef.current = selfEntry.highestScore;
           setHighScore(selfEntry.highestScore);
@@ -120,33 +127,55 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
     }
   }, [profile]);
 
-  const resetGame = useCallback((autoStart = false) => {
-    const freshSnake = [...INITIAL_SNAKE];
-    const freshFood = spawnFood(freshSnake);
-    snakeRef.current = freshSnake;
-    foodRef.current = freshFood;
-    scoreRef.current = 0;
-    currentDirRef.current = INITIAL_DIRECTION;
-    dirQueueRef.current = [];
-    setSnake(freshSnake);
-    setFood(freshFood);
-    setDirection(INITIAL_DIRECTION);
-    setScore(0);
-    setBeatHighScore(false);
-    setStatus(autoStart ? 'playing' : 'ready');
-  }, []);
+  const flushHighScoreIfNeeded = useCallback(
+    (refreshLeaderboardAfter = false) => {
+      const best = highScoreRef.current;
+      if (best > 0 && best > persistedHighScoreRef.current) {
+        persistedHighScoreRef.current = best;
+        void submitWormHighScore(supabase, profile, best).then(() => {
+          if (refreshLeaderboardAfter) {
+            void loadLeaderboard();
+          }
+        });
+      }
+    },
+    [profile, loadLeaderboard]
+  );
+
+  const resetGame = useCallback(
+    (autoStart = false) => {
+      flushHighScoreIfNeeded(false);
+      const freshSnake = [...INITIAL_SNAKE];
+      const freshFood = spawnFood(freshSnake);
+      snakeRef.current = freshSnake;
+      foodRef.current = freshFood;
+      scoreRef.current = 0;
+      currentDirRef.current = INITIAL_DIRECTION;
+      dirQueueRef.current = [];
+      setSnake(freshSnake);
+      setFood(freshFood);
+      setDirection(INITIAL_DIRECTION);
+      setScore(0);
+      setBeatHighScore(false);
+      setStatus(autoStart ? 'playing' : 'ready');
+    },
+    [flushHighScoreIfNeeded]
+  );
 
   // Reset board & sync high scores cleanly each time the modal opens
   useEffect(() => {
     if (isOpen) {
       const storedBest = getPersonalStoredHighScore(profile?.id);
       highScoreRef.current = storedBest;
+      persistedHighScoreRef.current = storedBest;
       setHighScore(storedBest);
       setShowLeaderboard(false);
       resetGame(false);
       loadLeaderboard();
+    } else {
+      flushHighScoreIfNeeded(false);
     }
-  }, [isOpen, profile?.id, resetGame, loadLeaderboard]);
+  }, [isOpen, profile?.id, resetGame, loadLeaderboard, flushHighScoreIfNeeded]);
 
   const queueDirection = useCallback(
     (nextDir: Direction) => {
@@ -244,6 +273,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
         nextHead.y >= GRID_SIZE
       ) {
         setStatus('gameover');
+        flushHighScoreIfNeeded(true);
         return;
       }
 
@@ -252,6 +282,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       const hitSelf = bodyToCheck.some((seg) => seg.x === nextHead.x && seg.y === nextHead.y);
       if (hitSelf) {
         setStatus('gameover');
+        flushHighScoreIfNeeded(true);
         return;
       }
 
@@ -268,9 +299,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
           highScoreRef.current = nextScore;
           setHighScore(nextScore);
           setBeatHighScore(true);
-          submitWormHighScore(supabase, profile, nextScore).then(() => {
-            loadLeaderboard();
-          });
+          savePersonalStoredHighScore(nextScore, profile?.id);
         }
 
         const nextFood = spawnFood(nextSnake);
@@ -280,13 +309,14 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
     }, speedMs);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, showLeaderboard, status, score, profile, loadLeaderboard]);
+  }, [isOpen, showLeaderboard, status, score, profile?.id, flushHighScoreIfNeeded]);
 
   const handleToggleLeaderboard = () => {
     if (!showLeaderboard) {
       if (status === 'playing') {
         setStatus('paused');
       }
+      flushHighScoreIfNeeded(false);
       setShowLeaderboard(true);
       loadLeaderboard();
     } else {
@@ -338,7 +368,21 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
 
         {/* Header */}
         <div className="px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2 bg-[#FAF5EE]/80 dark:bg-[#241E18] shrink-0">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={() => {
+                  flushHighScoreIfNeeded(false);
+                  onBack();
+                }}
+                className="p-1.5 rounded-lg hover:bg-[#E6D7C3]/60 dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer transition shrink-0"
+                aria-label="Back to Mini-Games"
+                title="Back to Mini-Games"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
             <div className="w-8 h-8 rounded-xl bg-[#F1F5EE] dark:bg-[#1A2616] border border-[#71865A]/40 flex items-center justify-center shrink-0">
               <svg width="18" height="12" viewBox="0 0 24 14" fill="none">
                 <circle cx="4.5" cy="7.5" r="2.8" fill="#B8E638" />
@@ -350,13 +394,11 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
               </svg>
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-snug">
-                Library Worm — Snake Game
+              <h3 className="text-xs sm:text-sm font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] leading-snug truncate">
+                Library Worm
               </h3>
-              <p className="text-[10px] sm:text-[11px] text-[#6E665E] dark:text-[#A6998C] leading-snug mt-0.5">
-                {showLeaderboard
-                  ? 'Student Assistants ranked by highest score'
-                  : 'Eat snacks to grow longer. Avoid walls & yourself!'}
+              <p className="text-[10px] sm:text-[11px] text-[#6E665E] dark:text-[#A6998C] leading-snug truncate">
+                {showLeaderboard ? 'SA High Scores' : 'Snake Game'}
               </p>
             </div>
           </div>
