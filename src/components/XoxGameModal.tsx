@@ -872,7 +872,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[520px] bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
+        className="w-full max-w-[480px] min-h-[540px] sm:min-h-[580px] bg-[#FFFFFF] dark:bg-[#1E1914] rounded-2xl border border-[#E6D7C3] dark:border-[#383028] shadow-2xl overflow-hidden max-h-[94dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -1064,7 +1064,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
                 </div>
               ) : (
                 <div className="rounded-xl border border-[#E6D7C3] dark:border-[#383028] overflow-hidden">
-                  <div className="grid grid-cols-[40px_minmax(0,1fr)_44px_38px_38px_38px] items-center px-2.5 py-2 bg-[#FAF5EE] dark:bg-[#241E18] border-b border-[#E6D7C3] dark:border-[#383028] text-[10px] font-bold uppercase tracking-wider text-[#6E665E] dark:text-[#A6998C]">
+                  <div className="grid grid-cols-[36px_minmax(0,1fr)_52px_34px_34px_34px] items-center px-2.5 py-2 bg-[#FAF5EE] dark:bg-[#241E18] border-b border-[#E6D7C3] dark:border-[#383028] text-[10px] font-bold uppercase tracking-wider text-[#6E665E] dark:text-[#A6998C]">
                     <span className="text-center">#</span>
                     <span>Player</span>
                     <span className="text-center" title="Total Matches">Matches</span>
@@ -1073,14 +1073,14 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
                     <span className="text-center" title="Draws">D</span>
                   </div>
 
-                  <div className="max-h-[300px] overflow-y-auto divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]/70">
+                  <div className="max-h-[340px] overflow-y-auto divide-y divide-[#E6D7C3]/60 dark:divide-[#383028]/70">
                     {leaderboard.map((entry, idx) => {
                       const rank = idx + 1;
                       const isSelf = entry.userId === profile.id;
                       return (
                         <div
                           key={entry.userId}
-                          className={`grid grid-cols-[40px_minmax(0,1fr)_44px_38px_38px_38px] items-center px-2.5 py-2 text-xs ${
+                          className={`grid grid-cols-[36px_minmax(0,1fr)_52px_34px_34px_34px] items-center px-2.5 py-2 text-xs ${
                             isSelf
                               ? 'bg-[#FEF9EC]/80 dark:bg-[#2A2212]/70'
                               : 'bg-white dark:bg-[#1E1914]'
@@ -1214,7 +1214,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
 
               {/* 3x3 Board */}
               <div className="flex justify-center">
-                <div className="w-full max-w-[264px] aspect-square grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-[#FAF5EE] dark:bg-[#16120E] border-2 border-[#D6C3A9] dark:border-[#383028] shadow-inner">
+                <div className="w-full max-w-[300px] sm:max-w-[320px] aspect-square grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-[#FAF5EE] dark:bg-[#16120E] border-2 border-[#D6C3A9] dark:border-[#383028] shadow-inner">
                   {activeMatch.board.map((cell, idx) => {
                     const isWinCell = Boolean(activeMatch.winLine?.includes(idx));
                     const canPlayCell = isMyTurn && cell === null;
