@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { HourlyBracketDefinition, TimeSlotDefinition, UserProfile } from '../types/lirc';
+import { isNativeEndpointUnavailable, markNativeEndpointUnavailable } from './supabasePagination';
 
 export const TIME_SLOTS_STORAGE_KEY = 'lirc_library_time_slots';
 export const TIME_SLOTS_BROADCAST_CHANNEL = 'lirc_time_slots_realtime';
@@ -304,7 +305,7 @@ function broadcastTimeSlots(slots: TimeSlotDefinition[]) {
  * Falls back to local storage and default standard slots if not available.
  */
 export async function fetchTimeSlots(supabase: SupabaseClient): Promise<TimeSlotDefinition[]> {
-  try {
+  if (!isNativeEndpointUnavailable('library_time_slots')) try {
     const { data, error } = await supabase
       .from('library_time_slots')
       .select('*')
@@ -312,7 +313,9 @@ export async function fetchTimeSlots(supabase: SupabaseClient): Promise<TimeSlot
       .order('display_order', { ascending: true })
       .order('start_time', { ascending: true });
 
-    if (!error && data && data.length > 0) {
+    if (error) {
+      markNativeEndpointUnavailable('library_time_slots', error);
+    } else if (data && data.length > 0) {
       const mapped: TimeSlotDefinition[] = data.map((row: any) => ({
         value: row.slot_key || row.start_time,
         endTime: row.end_time || minutesToTime24(parseTime24ToMinutes(row.slot_key || row.start_time) + 30),
@@ -368,9 +371,9 @@ export async function saveTimeSlot(
       p_is_active: true,
     });
 
-    if (rpcErr) {
+    if (rpcErr && !isNativeEndpointUnavailable('library_time_slots')) {
       // Fallback direct table upsert
-      await supabase.from('library_time_slots').upsert(
+      const res = await supabase.from('library_time_slots').upsert(
         {
           slot_key: fullDef.value,
           label: fullDef.label,
@@ -386,6 +389,7 @@ export async function saveTimeSlot(
         },
         { onConflict: 'slot_key' }
       );
+      if (res?.error) markNativeEndpointUnavailable('library_time_slots', res.error);
     }
   } catch (err) {
     console.warn('Direct database slot persist encountered issue, saving to local state:', err);
@@ -433,12 +437,13 @@ export async function deleteTimeSlot(
       p_slot_key: slotKey,
     });
 
-    if (rpcErr) {
+    if (rpcErr && !isNativeEndpointUnavailable('library_time_slots')) {
       // Direct soft-deactivate fallback
-      await supabase
+      const res = await supabase
         .from('library_time_slots')
         .update({ is_active: false, updated_at: new Date().toISOString() })
         .eq('slot_key', slotKey);
+      if (res?.error) markNativeEndpointUnavailable('library_time_slots', res.error);
     }
   } catch (err) {
     console.warn('Database slot deletion warning:', err);

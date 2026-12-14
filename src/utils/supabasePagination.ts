@@ -5,7 +5,7 @@ import { isCarrierProfile } from './invitationWorkflow';
 const DEFAULT_PAGE_SIZE = 1000;
 const MAX_FALLBACK_PAGES = 50;
 
-function withTimeout<T>(promise: PromiseLike<T>, ms?: number): Promise<T | null> {
+export function withTimeout<T>(promise: PromiseLike<T>, ms?: number): Promise<T | null> {
   if (!ms || ms <= 0) return Promise.resolve(promise);
   return Promise.race([
     Promise.resolve(promise),
@@ -19,7 +19,7 @@ interface PageResult<T> {
   count?: number | null;
 }
 
-async function fetchAllPages<T extends { id?: string }>(
+export async function fetchAllPages<T extends { id?: string }>(
   fetchPage: (
     from: number,
     to: number,

@@ -186,7 +186,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
   const [manageOpenDutyModal, setManageOpenDutyModal] = useState<boolean>(false);
   const [managePreselectStudentId, setManagePreselectStudentId] = useState<string | null>(null);
   const [selectedAreaFilter, setSelectedAreaFilter] = useState<number | 'ALL'>('ALL');
-  const [multiMonthReport, setMultiMonthReport] = useState<ComputedStatisticalReport | null>(null);
+  const [multiMonthRecords, setMultiMonthRecords] = useState<OccupancyRecord[]>([]);
   const [timeSlots, setTimeSlots] = useState<TimeSlotDefinition[]>(() => getTimeSlotsFromCache());
   const [showSeatingReportModal, setShowSeatingReportModal] = useState<boolean>(false);
   const [showSeatingByUserModal, setShowSeatingByUserModal] = useState<boolean>(false);
@@ -441,27 +441,41 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
       }).length;
       setPendingRegistrationsCount(pendingCount);
     }
-    if (!histRes.error && Array.isArray(histRes.data) && sortedAreas.length > 0) {
-      setMultiMonthReport(
-        computeStatisticalReport({
-          reportType: 'range',
-          startDate: histStart,
-          endDate: todayDate,
-          areas: sortedAreas,
-          records: histRes.data as OccupancyRecord[],
-          todayDate,
-          currentSlot: serverClock?.detected_slot || null,
-          isOperatingHours: liveIsOperatingHours,
-          calendarActivities: calList,
-          closedDaysOfWeek: closedList ?? closedDaysOfWeek,
-          hourClosures: hoursList ?? temporaryHourClosures,
-          timeSlots,
-        })
-      );
+    if (!histRes.error && Array.isArray(histRes.data)) {
+      setMultiMonthRecords(histRes.data as OccupancyRecord[]);
     }
 
     setLoadingDaily(false);
-  }, [selectedDate, todayDate, sortedAreas, serverClock, liveIsOperatingHours, timeSlots]);
+  }, [selectedDate, todayDate, sortedAreas]);
+
+  const multiMonthReport = useMemo<ComputedStatisticalReport | null>(() => {
+    if (sortedAreas.length === 0) return null;
+    const histStart = getPastDatePHT(90);
+    return computeStatisticalReport({
+      reportType: 'range',
+      startDate: histStart,
+      endDate: todayDate,
+      areas: sortedAreas,
+      records: multiMonthRecords,
+      todayDate,
+      currentSlot: serverClock?.detected_slot || null,
+      isOperatingHours: liveIsOperatingHours,
+      calendarActivities,
+      closedDaysOfWeek,
+      hourClosures: temporaryHourClosures,
+      timeSlots,
+    });
+  }, [
+    sortedAreas,
+    multiMonthRecords,
+    todayDate,
+    serverClock,
+    liveIsOperatingHours,
+    calendarActivities,
+    closedDaysOfWeek,
+    temporaryHourClosures,
+    timeSlots,
+  ]);
 
   const handleGenerateReport = useCallback(
     async (opts?: {

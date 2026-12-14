@@ -30,9 +30,11 @@ import {
 } from './offlineSync';
 import {
   fetchAllLoginDirectoryRows,
+  fetchAllPages,
   invalidateLoginDirectoryCache,
   isNativeEndpointUnavailable,
   markNativeEndpointUnavailable,
+  withTimeout,
 } from './supabasePagination';
 
 export type TimerStatus = 'stopped' | 'running' | 'paused' | 'pending_verification' | 'completed';
@@ -871,14 +873,23 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
   const recordsMap = new Map<string, LibraryViolationRecord>();
   const updatesList: { id: string; updates: Partial<LibraryViolationRecord>; updated_at: string }[] = [];
 
-  // Run native table select and full paginated carrier directory lookup concurrently
+  // Run paginated native table select and filtered carrier directory lookup concurrently
   const [nativeOutcome, dirOutcome] = await Promise.allSettled([
     isNativeEndpointUnavailable('library_violations')
-      ? Promise.resolve({ data: null, error: null } as { data: any; error: any })
-      : supabase
-          .from('library_violations')
-          .select('*')
-          .order('created_at', { ascending: false }),
+      ? Promise.resolve({ rows: [] as any[], complete: false, error: null })
+      : fetchAllPages<any>((from, to, includeExactCount) =>
+          withTimeout(
+            supabase
+              .from('library_violations')
+              .select(
+                'id,violator_name,student_id,course,violation,recorded_by_id,recorded_by_name,recorded_by_staff_code,timer_duration_seconds,remaining_seconds,timer_status,timer_started_at,completed_at,notes,created_at,updated_at',
+                includeExactCount ? { count: 'exact' } : undefined
+              )
+              .order('created_at', { ascending: false })
+              .range(from, to),
+            8000
+          )
+        ),
     fetchAllLoginDirectoryRows(supabase, 8000, {
       select: 'id,full_name,staff_code',
       orFilter: 'full_name.like.VIOLATION_%,staff_code.like.VIOL_%',
@@ -888,10 +899,10 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
 
   let nativeSucceeded = false;
   if (nativeOutcome.status === 'fulfilled') {
-    const { data, error } = nativeOutcome.value;
+    const { rows: data, complete, error } = nativeOutcome.value;
     if (error) {
       markNativeEndpointUnavailable('library_violations', error);
-    } else if (Array.isArray(data)) {
+    } else if (complete && Array.isArray(data)) {
       nativeSucceeded = true;
       data.forEach((d: any) => {
         const duration = Number(d.timer_duration_seconds) > 0 ? Number(d.timer_duration_seconds) : DEFAULT_TIMER_DURATION_SECONDS;
