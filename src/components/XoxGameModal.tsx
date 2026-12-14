@@ -135,9 +135,20 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
   const activeTabRef = useRef<'play' | 'leaderboard'>('play');
   const outgoingInvitesRef = useRef<Record<string, XoxInvitation>>({});
   const recordedMatchIdsRef = useRef<Set<string>>(new Set());
-  const seenPlayersRef = useRef<Set<string>>(new Set());
+  const presencePlayersRef = useRef<Map<string, XoxOnlinePlayer>>(new Map());
+  const broadcastPlayersRef = useRef<Map<string, XoxOnlinePlayer & { lastSeenMs: number }>>(new Map());
+  const myProfileRef = useRef<{ id: string; fullName: string; staffCode: string }>({
+    id: profile.id,
+    fullName: profile.full_name || 'Student Assistant',
+    staffCode: getPlayerDisplayStaffCode(profile),
+  });
   const myStaffCode = useMemo(() => getPlayerDisplayStaffCode(profile), [profile]);
 
+  myProfileRef.current = {
+    id: profile.id,
+    fullName: profile.full_name || 'Student Assistant',
+    staffCode: myStaffCode,
+  };
   activeMatchRef.current = activeMatch;
   activeTabRef.current = activeTab;
   outgoingInvitesRef.current = outgoingInvites;
@@ -189,24 +200,118 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
     []
   );
 
-  const trackMyPresence = useCallback(
-    async (status: 'available' | 'in_game', sessionId: string | null) => {
-      const ch = channelRef.current;
-      if (!ch) return;
-      try {
-        await ch.track({
-          userId: profile.id,
-          fullName: profile.full_name || 'Student Assistant',
-          staffCode: myStaffCode,
-          status,
-          sessionId,
+  const rebuildOnlinePlayers = useCallback(() => {
+    const now = Date.now();
+    const merged = new Map<string, XoxOnlinePlayer>();
+
+    for (const [uid, p] of presencePlayersRef.current.entries()) {
+      if (uid !== profile.id) merged.set(uid, p);
+    }
+
+    for (const [uid, bp] of broadcastPlayersRef.current.entries()) {
+      if (uid === profile.id) continue;
+      if (now - bp.lastSeenMs > 95000 && !presencePlayersRef.current.has(uid)) {
+        broadcastPlayersRef.current.delete(uid);
+        continue;
+      }
+      const existing = merged.get(uid);
+      if (!existing) {
+        merged.set(uid, {
+          userId: bp.userId,
+          fullName: bp.fullName,
+          staffCode: bp.staffCode,
+          status: bp.status,
+          sessionId: bp.sessionId,
+          joinedAt: bp.joinedAt,
+        });
+      } else {
+        // Prefer whichever status reflects active match/most recent broadcast state
+        merged.set(uid, {
+          ...existing,
+          fullName: bp.fullName || existing.fullName,
+          staffCode: bp.staffCode || existing.staffCode,
+          status: bp.status,
+          sessionId: bp.sessionId,
+        });
+      }
+    }
+
+    const others = Array.from(merged.values()).sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'available' ? -1 : 1;
+      return a.fullName.localeCompare(b.fullName);
+    });
+
+    const onlineIds = new Set(others.map((o) => o.userId));
+    setOnlinePlayers(others);
+
+    setIncomingInvites((prev) => prev.filter((i) => onlineIds.has(i.fromUserId)));
+    setOutgoingInvites((prev) => {
+      let changed = false;
+      const next: Record<string, XoxInvitation> = {};
+      for (const [k, inv] of Object.entries(prev)) {
+        if (onlineIds.has(k)) {
+          next[k] = inv;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
+    const current = activeMatchRef.current;
+    if (current) {
+      const opp =
+        current.playerX.userId === profile.id ? current.playerO : current.playerX;
+      if (!onlineIds.has(opp.userId)) {
+        setActiveMatch(null);
+        setRematchState('idle');
+        const me = myProfileRef.current;
+        const ch = channelRef.current;
+        if (ch && ch.state === 'joined') {
+          void ch.track({
+            userId: me.id,
+            fullName: me.fullName,
+            staffCode: me.staffCode,
+            status: 'available',
+            sessionId: null,
+            joinedAt: new Date().toISOString(),
+          });
+        }
+        sendSignal('xox_presence_announce', {
+          fromUserId: me.id,
+          userId: me.id,
+          fullName: me.fullName,
+          staffCode: me.staffCode,
+          status: 'available',
+          sessionId: null,
           joinedAt: new Date().toISOString(),
         });
+        pushNotice('warn', `${opp.fullName} disconnected`);
+      }
+    }
+  }, [profile.id, pushNotice, sendSignal]);
+
+  const trackMyPresence = useCallback(
+    async (status: 'available' | 'in_game', sessionId: string | null) => {
+      const me = myProfileRef.current;
+      const payload = {
+        userId: me.id,
+        fullName: me.fullName,
+        staffCode: me.staffCode,
+        status,
+        sessionId,
+        joinedAt: new Date().toISOString(),
+      };
+      sendSignal('xox_presence_announce', { ...payload, fromUserId: me.id });
+      const ch = channelRef.current;
+      if (!ch || ch.state !== 'joined') return;
+      try {
+        await ch.track(payload);
       } catch {
         // non-fatal
       }
     },
-    [profile.id, profile.full_name, myStaffCode]
+    [sendSignal]
   );
 
   const finalizeMatchOutcome = useCallback(
@@ -238,6 +343,59 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
   const handleIncomingSignal = useCallback(
     (event: string, payload: any) => {
       if (!payload || payload.fromUserId === profile.id) return;
+
+      if (event === 'xox_who_is_online') {
+        const senderId = String(payload.userId || payload.fromUserId || '');
+        if (senderId && senderId !== profile.id) {
+          broadcastPlayersRef.current.set(senderId, {
+            userId: senderId,
+            fullName: String(payload.fullName || 'Student Assistant'),
+            staffCode: String(payload.staffCode || ''),
+            status: payload.status === 'in_game' ? 'in_game' : 'available',
+            sessionId: (payload.sessionId as string | null) ?? null,
+            joinedAt: String(payload.joinedAt || new Date().toISOString()),
+            lastSeenMs: Date.now(),
+          });
+          rebuildOnlinePlayers();
+        }
+        const me = myProfileRef.current;
+        const curr = activeMatchRef.current;
+        sendSignal('xox_presence_announce', {
+          fromUserId: me.id,
+          userId: me.id,
+          fullName: me.fullName,
+          staffCode: me.staffCode,
+          status: curr ? 'in_game' : 'available',
+          sessionId: curr?.matchId || null,
+          joinedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      if (event === 'xox_presence_announce') {
+        const uid = String(payload.userId || payload.fromUserId || '');
+        if (!uid || uid === profile.id) return;
+        broadcastPlayersRef.current.set(uid, {
+          userId: uid,
+          fullName: String(payload.fullName || 'Student Assistant'),
+          staffCode: String(payload.staffCode || ''),
+          status: payload.status === 'in_game' ? 'in_game' : 'available',
+          sessionId: (payload.sessionId as string | null) ?? null,
+          joinedAt: String(payload.joinedAt || new Date().toISOString()),
+          lastSeenMs: Date.now(),
+        });
+        rebuildOnlinePlayers();
+        return;
+      }
+
+      if (event === 'xox_presence_leave') {
+        const uid = String(payload.userId || payload.fromUserId || '');
+        if (!uid || uid === profile.id) return;
+        broadcastPlayersRef.current.delete(uid);
+        presencePlayersRef.current.delete(uid);
+        rebuildOnlinePlayers();
+        return;
+      }
 
       if (event === 'xox_invite') {
         if (payload.toUserId !== profile.id) return;
@@ -415,10 +573,18 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
       profile.full_name,
       profile.id,
       pushNotice,
+      rebuildOnlinePlayers,
       sendSignal,
       trackMyPresence,
     ]
   );
+
+  const handleIncomingSignalRef = useRef(handleIncomingSignal);
+  handleIncomingSignalRef.current = handleIncomingSignal;
+  const rebuildOnlinePlayersRef = useRef(rebuildOnlinePlayers);
+  rebuildOnlinePlayersRef.current = rebuildOnlinePlayers;
+  const sendSignalRef = useRef(sendSignal);
+  sendSignalRef.current = sendSignal;
 
   // Presence + Broadcast lifecycle: ONLY connected while inside XOX Game modal
   useEffect(() => {
@@ -430,13 +596,18 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
     setOutgoingInvites({});
     setRematchState('idle');
     setNotice(null);
+    presencePlayersRef.current.clear();
+    broadcastPlayersRef.current.clear();
+
+    let isEffectActive = true;
 
     let bc: BroadcastChannel | null = null;
     try {
       bc = new BroadcastChannel(XOX_BROADCAST_CHANNEL);
       bc.onmessage = (evt) => {
+        if (!isEffectActive) return;
         if (evt.data?.event) {
-          handleIncomingSignal(evt.data.event, evt.data.payload);
+          handleIncomingSignalRef.current(evt.data.event, evt.data.payload);
         }
       };
       bcRef.current = bc;
@@ -453,6 +624,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
     channelRef.current = ch;
 
     const syncOnlineList = () => {
+      if (!isEffectActive) return;
       const state = ch.presenceState() as Record<string, any[]>;
       const playersMap = new Map<string, XoxOnlinePlayer>();
 
@@ -474,114 +646,150 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
         }
       });
 
-      const others = Array.from(playersMap.values())
-        .filter((p) => p.userId !== profile.id)
-        .sort((a, b) => {
-          if (a.status !== b.status) return a.status === 'available' ? -1 : 1;
-          return a.fullName.localeCompare(b.fullName);
-        });
+      presencePlayersRef.current = playersMap;
+      rebuildOnlinePlayersRef.current();
+    };
 
-      const onlineIds = new Set(others.map((o) => o.userId));
-      seenPlayersRef.current = onlineIds;
-      setOnlinePlayers(others);
-
-      // Clear invites if target/inviter disconnected completely
-      setIncomingInvites((prev) => prev.filter((i) => onlineIds.has(i.fromUserId)));
-      setOutgoingInvites((prev) => {
-        let changed = false;
-        const next: Record<string, XoxInvitation> = {};
-        for (const [k, inv] of Object.entries(prev)) {
-          if (onlineIds.has(k)) {
-            next[k] = inv;
-          } else {
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-
-      // Handle opponent abrupt disconnect during an active match
-      const current = activeMatchRef.current;
-      if (current) {
-        const opp =
-          current.playerX.userId === profile.id ? current.playerO : current.playerX;
-        if (!onlineIds.has(opp.userId)) {
-          setActiveMatch(null);
-          setRematchState('idle');
-          void ch.track({
-            userId: profile.id,
-            fullName: profile.full_name || 'Student Assistant',
-            staffCode: myStaffCode,
-            status: 'available',
-            sessionId: null,
-            joinedAt: new Date().toISOString(),
-          });
-          pushNotice('warn', `${opp.fullName} disconnected`);
-        }
-      }
+    const announceOnlineNow = () => {
+      if (!isEffectActive) return;
+      const me = myProfileRef.current;
+      const curr = activeMatchRef.current;
+      const payload = {
+        fromUserId: me.id,
+        userId: me.id,
+        fullName: me.fullName,
+        staffCode: me.staffCode,
+        status: curr ? ('in_game' as const) : ('available' as const),
+        sessionId: curr?.matchId || null,
+        joinedAt: new Date().toISOString(),
+      };
+      sendSignalRef.current('xox_who_is_online', payload);
+      sendSignalRef.current('xox_presence_announce', payload);
     };
 
     ch.on('presence', { event: 'sync' }, syncOnlineList)
+      .on('presence', { event: 'join' }, ({ newPresences }) => {
+        if (!isEffectActive) return;
+        if (Array.isArray(newPresences)) {
+          for (const p of newPresences as any[]) {
+            if (!p?.userId || p.userId === profile.id) continue;
+            broadcastPlayersRef.current.set(String(p.userId), {
+              userId: String(p.userId),
+              fullName: String(p.fullName || 'Student Assistant'),
+              staffCode: String(p.staffCode || ''),
+              status: p.status === 'in_game' ? 'in_game' : 'available',
+              sessionId: (p.sessionId as string | null) ?? null,
+              joinedAt: String(p.joinedAt || new Date().toISOString()),
+              lastSeenMs: Date.now(),
+            });
+          }
+        }
+        syncOnlineList();
+      })
+      .on('presence', { event: 'leave' }, ({ leftPresences }) => {
+        if (!isEffectActive) return;
+        if (Array.isArray(leftPresences)) {
+          for (const p of leftPresences as any[]) {
+            if (p?.userId) {
+              broadcastPlayersRef.current.delete(String(p.userId));
+            }
+          }
+        }
+        syncOnlineList();
+      })
+      .on('broadcast', { event: 'xox_who_is_online' }, ({ payload }) =>
+        handleIncomingSignalRef.current('xox_who_is_online', payload)
+      )
+      .on('broadcast', { event: 'xox_presence_announce' }, ({ payload }) =>
+        handleIncomingSignalRef.current('xox_presence_announce', payload)
+      )
+      .on('broadcast', { event: 'xox_presence_leave' }, ({ payload }) =>
+        handleIncomingSignalRef.current('xox_presence_leave', payload)
+      )
       .on('broadcast', { event: 'xox_invite' }, ({ payload }) =>
-        handleIncomingSignal('xox_invite', payload)
+        handleIncomingSignalRef.current('xox_invite', payload)
       )
       .on('broadcast', { event: 'xox_invite_cancel' }, ({ payload }) =>
-        handleIncomingSignal('xox_invite_cancel', payload)
+        handleIncomingSignalRef.current('xox_invite_cancel', payload)
       )
       .on('broadcast', { event: 'xox_invite_decline' }, ({ payload }) =>
-        handleIncomingSignal('xox_invite_decline', payload)
+        handleIncomingSignalRef.current('xox_invite_decline', payload)
       )
       .on('broadcast', { event: 'xox_invite_accept' }, ({ payload }) =>
-        handleIncomingSignal('xox_invite_accept', payload)
+        handleIncomingSignalRef.current('xox_invite_accept', payload)
       )
       .on('broadcast', { event: 'xox_move' }, ({ payload }) =>
-        handleIncomingSignal('xox_move', payload)
+        handleIncomingSignalRef.current('xox_move', payload)
       )
       .on('broadcast', { event: 'xox_rematch_request' }, ({ payload }) =>
-        handleIncomingSignal('xox_rematch_request', payload)
+        handleIncomingSignalRef.current('xox_rematch_request', payload)
       )
       .on('broadcast', { event: 'xox_rematch_accept' }, ({ payload }) =>
-        handleIncomingSignal('xox_rematch_accept', payload)
+        handleIncomingSignalRef.current('xox_rematch_accept', payload)
       )
       .on('broadcast', { event: 'xox_rematch_decline' }, ({ payload }) =>
-        handleIncomingSignal('xox_rematch_decline', payload)
+        handleIncomingSignalRef.current('xox_rematch_decline', payload)
       )
       .on('broadcast', { event: 'xox_match_leave' }, ({ payload }) =>
-        handleIncomingSignal('xox_match_leave', payload)
+        handleIncomingSignalRef.current('xox_match_leave', payload)
       )
       .on('broadcast', { event: 'xox_stats_sync' }, ({ payload }) =>
-        handleIncomingSignal('xox_stats_sync', payload)
+        handleIncomingSignalRef.current('xox_stats_sync', payload)
       )
       .subscribe(async (status) => {
+        if (!isEffectActive) return;
         if (status === 'SUBSCRIBED') {
+          const me = myProfileRef.current;
+          const curr = activeMatchRef.current;
           await ch.track({
-            userId: profile.id,
-            fullName: profile.full_name || 'Student Assistant',
-            staffCode: myStaffCode,
-            status: activeMatchRef.current ? 'in_game' : 'available',
-            sessionId: activeMatchRef.current?.matchId || null,
+            userId: me.id,
+            fullName: me.fullName,
+            staffCode: me.staffCode,
+            status: curr ? 'in_game' : 'available',
+            sessionId: curr?.matchId || null,
             joinedAt: new Date().toISOString(),
           });
+          syncOnlineList();
+          announceOnlineNow();
         }
       });
 
+    // Lightweight 35s presence heartbeat while XOX is visible (zero DB calls)
+    const heartbeatTimer = window.setInterval(() => {
+      if (!isEffectActive) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      announceOnlineNow();
+    }, 35000);
+
+    const handleBeforeUnload = () => {
+      const me = myProfileRef.current;
+      sendSignalRef.current('xox_presence_leave', { fromUserId: me.id, userId: me.id });
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     return () => {
+      isEffectActive = false;
+      window.clearInterval(heartbeatTimer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+
+      const me = myProfileRef.current;
       const current = activeMatchRef.current;
       if (current) {
-        sendSignal('xox_match_leave', {
+        sendSignalRef.current('xox_match_leave', {
           matchId: current.matchId,
-          fromUserId: profile.id,
-          fromName: profile.full_name || 'Student Assistant',
+          fromUserId: me.id,
+          fromName: me.fullName,
         });
       }
       Object.values(outgoingInvitesRef.current).forEach((inv) => {
-        sendSignal('xox_invite_cancel', {
+        sendSignalRef.current('xox_invite_cancel', {
           inviteId: inv.inviteId,
-          fromUserId: profile.id,
+          fromUserId: me.id,
           toUserId: inv.toUserId,
           reason: 'cancelled',
         });
       });
+      sendSignalRef.current('xox_presence_leave', { fromUserId: me.id, userId: me.id });
 
       channelRef.current = null;
       void ch.untrack();
@@ -596,7 +804,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
         bcRef.current = null;
       }
     };
-  }, [isOpen, profile?.id, profile?.full_name, myStaffCode, handleIncomingSignal, pushNotice, sendSignal]);
+  }, [isOpen, profile?.id]);
 
   // 1-second local countdown ticker ONLY when invitations are pending (zero network calls)
   const hasPendingInvites =
