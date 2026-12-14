@@ -128,7 +128,6 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
   // Leaderboard state
   const [leaderboard, setLeaderboard] = useState<XoxLeaderboardEntry[]>([]);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState<boolean>(false);
-  const [usingDbStats, setUsingDbStats] = useState<boolean>(true);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const bcRef = useRef<BroadcastChannel | null>(null);
@@ -163,7 +162,6 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
       try {
         const res = await fetchXoxLeaderboard(supabase, profile, { forceFresh });
         setLeaderboard(res.rows);
-        setUsingDbStats(res.usingDatabase);
       } finally {
         setLoadingLeaderboard(false);
       }
@@ -1052,12 +1050,6 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
                   <span>Refresh</span>
                 </button>
               </div>
-
-              {!usingDbStats && (
-                <p className="text-[11px] text-[#7D5B06] dark:text-[#F5D075] bg-[#FEF9EC] dark:bg-[#2A2212] border border-[#E7B84B]/50 rounded-xl px-3 py-1.5">
-                  Showing local session stats (run XOX SQL migration for shared persistence).
-                </p>
-              )}
 
               {loadingLeaderboard && leaderboard.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[#6E665E] dark:text-[#A6998C]">
