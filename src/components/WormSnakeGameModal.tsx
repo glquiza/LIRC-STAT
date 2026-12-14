@@ -591,7 +591,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                         key={idx}
                         className={`relative flex items-center justify-center ${
                           isChecker ? 'bg-[#FAF5EE]/45 dark:bg-[#191512]/60' : ''
-                        }`}
+                        } ${isHead ? 'z-10 overflow-visible' : ''}`}
                       >
                         {isFood && (
                           <span
@@ -600,33 +600,15 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                           />
                         )}
                         {isHead && (
-                          <div
-                            className="w-[90%] h-[90%] rounded-[5px] bg-[#6DAE11] border border-[#497B07] shadow-2xs relative flex items-center justify-center"
+                          <img
+                            src="/snake-head.png"
+                            alt="Snake Head"
                             data-dir={direction}
-                          >
-                            <span
-                              className={`absolute w-1 h-1 rounded-full bg-[#FAF5EE] ${
-                                direction === 'LEFT'
-                                  ? 'left-0.5 top-0.5'
-                                  : direction === 'RIGHT'
-                                  ? 'right-0.5 top-0.5'
-                                  : direction === 'UP'
-                                  ? 'top-0.5 left-0.5'
-                                  : 'bottom-0.5 left-0.5'
-                              }`}
-                            />
-                            <span
-                              className={`absolute w-1 h-1 rounded-full bg-[#FAF5EE] ${
-                                direction === 'LEFT'
-                                  ? 'left-0.5 bottom-0.5'
-                                  : direction === 'RIGHT'
-                                  ? 'right-0.5 bottom-0.5'
-                                  : direction === 'UP'
-                                  ? 'top-0.5 right-0.5'
-                                  : 'bottom-0.5 right-0.5'
-                              }`}
-                            />
-                          </div>
+                            draggable={false}
+                            className={`pointer-events-none select-none w-[145%] h-[145%] max-w-none object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)] transition-transform duration-75 ${
+                              direction === 'LEFT' ? '-scale-x-100' : ''
+                            }`}
+                          />
                         )}
                         {isBody && (
                           <div
@@ -644,7 +626,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
 
                 {/* Overlay for Ready / Paused / Game Over */}
                 {status !== 'playing' && (
-                  <div className="absolute inset-0 bg-[#1A1613]/55 dark:bg-black/70 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
+                  <div className="absolute inset-0 z-20 bg-[#1A1613]/55 dark:bg-black/70 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
                     {status === 'ready' && (
                       <>
                         <p className="text-sm font-heading font-bold text-white mb-1">
