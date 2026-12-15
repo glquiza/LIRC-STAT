@@ -46,7 +46,9 @@ import { fetchStaffRosterProfiles } from '../utils/supabasePagination';
 import {
   ComputedStatisticalReport,
   LibraryArea,
+  MONITORING_SESSION_COLUMNS,
   MonitoringSession,
+  OCCUPANCY_RECORD_COLUMNS,
   OccupancyRecord,
   ReportPeriodType,
   ServerClock,
@@ -397,56 +399,86 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
     }
   }, [serverClock?.record_date, initialToday]);
 
-  const fetchOverviewData = useCallback(async () => {
-    setLoadingDaily(true);
-    const histStart = getPastDatePHT(90);
+  const overviewSharedCacheRef = useRef<{
+    expiresAt: number;
+    todayDate: string;
+  } | null>(null);
 
-    const [dayRes, sessRes, histRes, staffRes, calList, closedList, hoursList] = await Promise.all([
-      supabase
-        .from('occupancy_records')
-        .select('*')
-        .eq('record_date', selectedDate)
-        .order('time_slot', { ascending: true }),
-      supabase
-        .from('monitoring_sessions')
-        .select('*')
-        .eq('status', 'active')
-        .order('started_at', { ascending: false }),
-      supabase.rpc('get_occupancy_records_range', {
-        p_start_date: histStart,
-        p_end_date: todayDate,
-        p_area_id: null,
-      }),
-      fetchStaffRosterProfiles(supabase),
-      fetchCalendarActivities(supabase),
-      fetchClosedDaysOfWeek(supabase),
-      fetchTemporaryHourClosures(supabase),
-    ]);
+  const fetchOverviewData = useCallback(
+    async (forceSharedRefresh = false) => {
+      setLoadingDaily(true);
+      const shouldFetchShared =
+        forceSharedRefresh ||
+        !overviewSharedCacheRef.current ||
+        overviewSharedCacheRef.current.todayDate !== todayDate ||
+        overviewSharedCacheRef.current.expiresAt <= Date.now();
 
-    if (!dayRes.error && dayRes.data) setDailyRecords(dayRes.data as OccupancyRecord[]);
-    if (!sessRes.error && sessRes.data) {
-      setActiveSessions((prev) =>
-        mergeMonitoringSessions(sessRes.data as MonitoringSession[], prev)
-      );
-    }
-    if (calList) setCalendarActivities(calList);
-    if (closedList) setClosedDaysOfWeek(closedList);
-    if (hoursList) setTemporaryHourClosures(hoursList);
-    if (!staffRes.error && staffRes.data) {
-      const profiles = staffRes.data as UserProfile[];
-      setStaffProfiles(profiles);
-      const pendingCount = profiles.filter((u) => {
-        if (u.shift_schedule === 'REMOVED' || isCarrierProfile(u)) return false;
-        return parseStaffAccount(u).approvalStatus === 'pending';
-      }).length;
-      setPendingRegistrationsCount(pendingCount);
-    }
-    if (!histRes.error && Array.isArray(histRes.data)) {
-      setMultiMonthRecords(histRes.data as OccupancyRecord[]);
-    }
+      if (!shouldFetchShared) {
+        const dayRes = await supabase
+          .from('occupancy_records')
+          .select(OCCUPANCY_RECORD_COLUMNS)
+          .eq('record_date', selectedDate)
+          .order('time_slot', { ascending: true });
 
-    setLoadingDaily(false);
-  }, [selectedDate, todayDate, sortedAreas]);
+        if (!dayRes.error && dayRes.data) setDailyRecords(dayRes.data as OccupancyRecord[]);
+        setLoadingDaily(false);
+        return;
+      }
+
+      const histStart = getPastDatePHT(90);
+
+      const [dayRes, sessRes, histRes, staffRes, calList, closedList, hoursList] = await Promise.all([
+        supabase
+          .from('occupancy_records')
+          .select(OCCUPANCY_RECORD_COLUMNS)
+          .eq('record_date', selectedDate)
+          .order('time_slot', { ascending: true }),
+        supabase
+          .from('monitoring_sessions')
+          .select(MONITORING_SESSION_COLUMNS)
+          .eq('status', 'active')
+          .order('started_at', { ascending: false }),
+        supabase.rpc('get_occupancy_records_range', {
+          p_start_date: histStart,
+          p_end_date: todayDate,
+          p_area_id: null,
+        }),
+        fetchStaffRosterProfiles(supabase),
+        fetchCalendarActivities(supabase),
+        fetchClosedDaysOfWeek(supabase),
+        fetchTemporaryHourClosures(supabase),
+      ]);
+
+      if (!dayRes.error && dayRes.data) setDailyRecords(dayRes.data as OccupancyRecord[]);
+      if (!sessRes.error && sessRes.data) {
+        setActiveSessions((prev) =>
+          mergeMonitoringSessions(sessRes.data as MonitoringSession[], prev)
+        );
+      }
+      if (calList) setCalendarActivities(calList);
+      if (closedList) setClosedDaysOfWeek(closedList);
+      if (hoursList) setTemporaryHourClosures(hoursList);
+      if (!staffRes.error && staffRes.data) {
+        const profiles = staffRes.data as UserProfile[];
+        setStaffProfiles(profiles);
+        const pendingCount = profiles.filter((u) => {
+          if (u.shift_schedule === 'REMOVED' || isCarrierProfile(u)) return false;
+          return parseStaffAccount(u).approvalStatus === 'pending';
+        }).length;
+        setPendingRegistrationsCount(pendingCount);
+      }
+      if (!histRes.error && Array.isArray(histRes.data)) {
+        setMultiMonthRecords(histRes.data as OccupancyRecord[]);
+        overviewSharedCacheRef.current = {
+          expiresAt: Date.now() + 60000,
+          todayDate,
+        };
+      }
+
+      setLoadingDaily(false);
+    },
+    [selectedDate, todayDate]
+  );
 
   const multiMonthReport = useMemo<ComputedStatisticalReport | null>(() => {
     if (sortedAreas.length === 0) return null;
@@ -607,8 +639,27 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
 
   // Real-time synchronization of calendar suspensions & activities for the Librarian
   useEffect(() => {
-    // Purge any lingering blacklisted carriers from Supabase database
-    cleanupBlacklistedCarriersIfLibrarian(supabase);
+    // Run legacy carrier cleanup & DB retention maintenance at most once every 24h per browser
+    try {
+      const DAY_MS = 86400000;
+      const lastCarrierClean = Number(localStorage.getItem('lirc_last_carrier_cleanup_at') || 0);
+      if (!lastCarrierClean || Date.now() - lastCarrierClean > DAY_MS) {
+        localStorage.setItem('lirc_last_carrier_cleanup_at', String(Date.now()));
+        void cleanupBlacklistedCarriersIfLibrarian(supabase);
+      }
+
+      const lastDbMaint = Number(localStorage.getItem('lirc_last_db_maintenance_at') || 0);
+      if (!lastDbMaint || Date.now() - lastDbMaint > DAY_MS) {
+        localStorage.setItem('lirc_last_db_maintenance_at', String(Date.now()));
+        void supabase.rpc('cleanup_stale_database_state').then(({ error }) => {
+          if (error) {
+            // Reset stamp only if RPC wasn't deployed yet? Keep stamp so missing RPC isn't retried every refresh
+          }
+        });
+      }
+    } catch {
+      // ignore storage errors
+    }
 
     const unsubscribe = subscribeToCalendarChanges(supabase, (fresh, freshClosed, freshHours) => {
       setCalendarActivities(fresh);
@@ -913,7 +964,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
       {activeTab === 'dashboard' && (
         <button
           type="button"
-          onClick={fetchOverviewData}
+          onClick={() => void fetchOverviewData(true)}
           className="p-1.5 sm:p-2 rounded-xl border border-[#E6D7C3] dark:border-[#383028] bg-white dark:bg-[#1A1613] hover:bg-[#F5EBDD] dark:hover:bg-[#25201B] text-[#332F2B] dark:text-[#F0E8DE] cursor-pointer transition shrink-0"
           title="Refresh data"
         >
@@ -1558,7 +1609,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
             setSelectedAreaFilter(areaId);
             setActiveTab('dashboard');
           }}
-          onRefresh={fetchOverviewData}
+          onRefresh={() => void fetchOverviewData(true)}
         />
       )}
 
@@ -2306,7 +2357,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           temporaryHourClosures={temporaryHourClosures}
           onNotify={showToast}
           onDataMutated={() => {
-            fetchOverviewData();
+            void fetchOverviewData(true);
             handleGenerateReport({ persistLog: false });
           }}
         />
@@ -2362,7 +2413,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           timeSlots={timeSlots}
           onTimeSlotsUpdated={(freshSlots) => {
             setTimeSlots(freshSlots);
-            fetchOverviewData();
+            void fetchOverviewData(true);
             handleGenerateReport({ persistLog: false, timeSlotsOverride: freshSlots });
           }}
           temporaryHourClosures={temporaryHourClosures}

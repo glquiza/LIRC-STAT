@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, ArrowRight } from 'lucide-react';
 import { supabase } from './lib/supabase';
-import { LibraryArea, UserProfile } from './types/lirc';
+import {
+  LIBRARY_AREA_COLUMNS,
+  LibraryArea,
+  USER_PROFILE_COLUMNS,
+  UserProfile,
+} from './types/lirc';
 import { LoginPage } from './components/LoginPage';
 import { StudentAssistantPortal } from './components/StudentAssistantPortal';
 import { LibrarianDashboard } from './components/LibrarianDashboard';
@@ -168,7 +173,7 @@ export const App: React.FC = () => {
       const { data } = await withTimeout<{ data: LibraryArea[] | null }>(
         supabase
           .from('library_areas')
-          .select('*')
+          .select(LIBRARY_AREA_COLUMNS)
           .order('display_order', { ascending: true }),
         3000,
         { data: null }
@@ -277,7 +282,7 @@ export const App: React.FC = () => {
 
       try {
         const { data: profileData } = await withTimeout<{ data: UserProfile | null }>(
-          supabase.from('user_profiles').select('*').eq('id', userId).maybeSingle(),
+          supabase.from('user_profiles').select(USER_PROFILE_COLUMNS).eq('id', userId).maybeSingle(),
           2500,
           { data: null }
         );

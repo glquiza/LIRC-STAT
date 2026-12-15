@@ -1,5 +1,5 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { StaffRole, UserProfile } from '../types/lirc';
+import { StaffRole, USER_PROFILE_COLUMNS, UserProfile } from '../types/lirc';
 import { isCarrierProfile } from './invitationWorkflow';
 
 const DEFAULT_PAGE_SIZE = 1000;
@@ -102,8 +102,8 @@ export async function fetchAllUserProfiles(
   const res = await fetchAllPages<UserProfile>((from, to, includeExactCount) => {
     let query = (
       includeExactCount
-        ? supabase.from('user_profiles').select('*', { count: 'exact' })
-        : supabase.from('user_profiles').select('*')
+        ? supabase.from('user_profiles').select(USER_PROFILE_COLUMNS, { count: 'exact' })
+        : supabase.from('user_profiles').select(USER_PROFILE_COLUMNS)
     );
 
     if (excludeCarriers) {

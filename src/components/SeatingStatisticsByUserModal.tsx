@@ -16,6 +16,7 @@ import {
 import { supabase } from '../lib/supabase';
 import {
   LibraryArea,
+  OCCUPANCY_RECORD_COLUMNS,
   OccupancyRecord,
   TimeSlotDefinition,
   UserProfile,
@@ -132,7 +133,7 @@ export const SeatingStatisticsByUserModal: React.FC<SeatingStatisticsByUserModal
       } else {
         const { data: directData } = await supabase
           .from('occupancy_records')
-          .select('*')
+          .select(OCCUPANCY_RECORD_COLUMNS)
           .gte('record_date', startDate)
           .lte('record_date', endDate);
         setMonthRecords(Array.isArray(directData) ? (directData as OccupancyRecord[]) : []);

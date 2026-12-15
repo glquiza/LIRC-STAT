@@ -1,5 +1,5 @@
 import { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import { MonitoringSession } from '../types/lirc';
+import { MONITORING_SESSION_COLUMNS, MonitoringSession } from '../types/lirc';
 
 export const AREA_MONITORING_STORAGE_KEY = 'lirc_active_area_monitoring_sessions';
 export const AREA_MONITORING_BROADCAST_CHANNEL = 'lirc_area_monitoring_broadcast';
@@ -234,7 +234,7 @@ async function refreshFromDb(supabase: SupabaseClient) {
   try {
     const { data, error } = await supabase
       .from('monitoring_sessions')
-      .select('*')
+      .select(MONITORING_SESSION_COLUMNS)
       .eq('status', 'active')
       .order('started_at', { ascending: false });
 
@@ -435,7 +435,7 @@ function bindWindowSync(supabase: SupabaseClient) {
         });
       }
     }
-  }, 45000);
+  }, 90000);
 }
 
 /**

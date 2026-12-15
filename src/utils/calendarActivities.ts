@@ -14,13 +14,15 @@ const CALENDAR_DIRECTORY_FILTER = {
   orFilter: 'username.eq.cal_master_registry,full_name.like.CALENDAR_%,staff_code.like.CAL_%',
 };
 
+let legacyCalendarDirConfirmedEmpty = false;
+
 async function fetchCalendarDirectoryRows(
   supabase: SupabaseClient,
   forceFresh = false
 ) {
   return fetchAllLoginDirectoryRows(supabase, 8000, {
     ...CALENDAR_DIRECTORY_FILTER,
-    dedupMs: 2500,
+    dedupMs: 5000,
     forceFresh,
   });
 }
@@ -300,23 +302,6 @@ function ensureSharedCalendarChannel(supabase: SupabaseClient) {
           void refreshCalendarAndNotifyAll(supabase);
         }
       )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'user_profiles' },
-        (payload) => {
-          const row = (payload?.new || payload?.old) as any;
-          const fn = typeof row?.full_name === 'string' ? row.full_name : '';
-          const sc = typeof row?.staff_code === 'string' ? row.staff_code : '';
-          const un = typeof row?.username === 'string' ? row.username : '';
-          if (
-            un === CALENDAR_REGISTRY_USERNAME ||
-            fn.startsWith(CALENDAR_CARRIER_PREFIX) ||
-            sc.startsWith(CALENDAR_STAFF_CODE_PREFIX)
-          ) {
-            void refreshCalendarAndNotifyAll(supabase);
-          }
-        }
-      )
       .subscribe();
   }
   return sharedCalendarChannel;
@@ -436,7 +421,7 @@ export function subscribeToCalendarChanges(
       ) {
         void refreshCalendarAndNotifyAll(sharedCalendarSupabaseRef || supabase);
       }
-    }, 120000);
+    }, 300000);
   }
 
   return () => {
@@ -865,44 +850,51 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
   };
 
   // 1. Try querying Supabase public.calendar_activities table (if table exists)
+  let nativeTableOk = false;
   if (!isNativeEndpointUnavailable('calendar_activities')) try {
     const { data, error } = await supabase
       .from('calendar_activities')
-      .select('*')
+      .select('id,title,description,activity_date,is_whole_day,start_time,end_time,created_at,created_by_name')
       .order('activity_date', { ascending: false });
 
     if (error) {
       markNativeEndpointUnavailable('calendar_activities', error);
-    }
-    if (!error && Array.isArray(data) && data.length > 0) {
-      const seedBlacklist = new Set(INITIAL_DELETED_BLACKLIST.map((k) => k.trim().toLowerCase()));
-      const itemsMap = new Map<string, CalendarActivity>();
-      data.forEach((row: any) => {
-        const titleLower = (row.title || '').trim().toLowerCase();
-        const item: CalendarActivity = {
-          id: String(row.id),
-          carrierId: String(row.id),
-          title: row.title,
-          description: row.description || '',
-          date: row.activity_date,
-          isWholeDay: Boolean(row.is_whole_day),
-          startTime: row.start_time || '08:00',
-          endTime: row.end_time || '18:00',
-          createdAt: row.created_at || new Date().toISOString(),
-          createdBy: row.created_by_name || 'Librarian',
-        };
-        const isBlacklisted =
-          deletedKeys.has(item.id.toLowerCase()) ||
-          seedBlacklist.has(titleLower) ||
-          seedBlacklist.has(`${titleLower}::${item.date}`);
-        if (!isBlacklisted) {
-          itemsMap.set(item.id, item);
-        }
-      });
+    } else if (Array.isArray(data)) {
+      nativeTableOk = true;
+      if (data.length > 0) {
+        const seedBlacklist = new Set(INITIAL_DELETED_BLACKLIST.map((k) => k.trim().toLowerCase()));
+        const itemsMap = new Map<string, CalendarActivity>();
+        data.forEach((row: any) => {
+          const titleLower = (row.title || '').trim().toLowerCase();
+          const item: CalendarActivity = {
+            id: String(row.id),
+            carrierId: String(row.id),
+            title: row.title,
+            description: row.description || '',
+            date: row.activity_date,
+            isWholeDay: Boolean(row.is_whole_day),
+            startTime: row.start_time || '08:00',
+            endTime: row.end_time || '18:00',
+            createdAt: row.created_at || new Date().toISOString(),
+            createdBy: row.created_by_name || 'Librarian',
+          };
+          const isBlacklisted =
+            deletedKeys.has(item.id.toLowerCase()) ||
+            seedBlacklist.has(titleLower) ||
+            seedBlacklist.has(`${titleLower}::${item.date}`);
+          if (!isBlacklisted) {
+            itemsMap.set(item.id, item);
+          }
+        });
 
-      const res = Array.from(itemsMap.values()).sort((a, b) => b.date.localeCompare(a.date));
-      syncLocalStorage(res);
-      return res;
+        const res = Array.from(itemsMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+        syncLocalStorage(res);
+        return res;
+      }
+      if (legacyCalendarDirConfirmedEmpty) {
+        syncLocalStorage([]);
+        return [];
+      }
     }
   } catch {
     // Database table might not exist, proceed to directory registry
@@ -912,6 +904,11 @@ export async function fetchCalendarActivities(supabase: SupabaseClient): Promise
   try {
     const { rows: dirData, error: dirError } = await fetchCalendarDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
+      if (nativeTableOk && dirData.length === 0) {
+        legacyCalendarDirConfirmedEmpty = true;
+        syncLocalStorage([]);
+        return [];
+      }
       // First check for Master Registry carrier
       const registryRow = dirData.find(
         (r: any) =>
@@ -1633,32 +1630,40 @@ export async function toggleClosedDayOfWeek(
  * Priority: native table public.calendar_temporary_hour_closures -> carrier registry -> local storage
  */
 export async function fetchTemporaryHourClosures(supabase: SupabaseClient): Promise<TemporaryHourClosure[]> {
+  let nativeTableOk = false;
   if (!isNativeEndpointUnavailable('calendar_temporary_hour_closures')) try {
     const { data, error } = await supabase
       .from('calendar_temporary_hour_closures')
-      .select('*')
+      .select('id,day_of_week,day_name,start_time,end_time,reason,is_active,effective_date,created_at,created_by,updated_at,updated_by_name')
       .order('day_of_week', { ascending: true })
       .order('start_time', { ascending: true });
 
     if (error) {
       markNativeEndpointUnavailable('calendar_temporary_hour_closures', error);
-    } else if (Array.isArray(data) && data.length > 0) {
-      const mapped: TemporaryHourClosure[] = data.map((r: any) => ({
-        id: String(r.id),
-        dayOfWeek: Number(r.day_of_week),
-        dayName: r.day_name || DAY_OF_WEEK_NAMES[Number(r.day_of_week)] || 'Weekday',
-        startTime: r.start_time,
-        endTime: r.end_time,
-        reason: r.reason || '',
-        isActive: r.is_active ?? true,
-        effectiveDate: r.effective_date,
-        createdAt: r.created_at || new Date().toISOString(),
-        createdBy: r.created_by,
-        updatedAt: r.updated_at,
-        updatedByName: r.updated_by_name,
-      }));
-      syncTemporaryHourClosuresLocalStorage(mapped);
-      return mapped;
+    } else if (Array.isArray(data)) {
+      nativeTableOk = true;
+      if (data.length > 0) {
+        const mapped: TemporaryHourClosure[] = data.map((r: any) => ({
+          id: String(r.id),
+          dayOfWeek: Number(r.day_of_week),
+          dayName: r.day_name || DAY_OF_WEEK_NAMES[Number(r.day_of_week)] || 'Weekday',
+          startTime: r.start_time,
+          endTime: r.end_time,
+          reason: r.reason || '',
+          isActive: r.is_active ?? true,
+          effectiveDate: r.effective_date,
+          createdAt: r.created_at || new Date().toISOString(),
+          createdBy: r.created_by,
+          updatedAt: r.updated_at,
+          updatedByName: r.updated_by_name,
+        }));
+        syncTemporaryHourClosuresLocalStorage(mapped);
+        return mapped;
+      }
+      if (legacyCalendarDirConfirmedEmpty) {
+        syncTemporaryHourClosuresLocalStorage([]);
+        return [];
+      }
     }
   } catch {
     // ignore
@@ -1668,6 +1673,11 @@ export async function fetchTemporaryHourClosures(supabase: SupabaseClient): Prom
   try {
     const { rows: dirData, error: dirError } = await fetchCalendarDirectoryRows(supabase);
     if (!dirError && Array.isArray(dirData)) {
+      if (nativeTableOk && dirData.length === 0) {
+        legacyCalendarDirConfirmedEmpty = true;
+        syncTemporaryHourClosuresLocalStorage([]);
+        return [];
+      }
       const registryRow = dirData.find(
         (r: any) =>
           r.username === CALENDAR_REGISTRY_USERNAME ||

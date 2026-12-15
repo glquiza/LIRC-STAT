@@ -37,6 +37,8 @@ import {
   withTimeout,
 } from './supabasePagination';
 
+let legacyViolationsDirConfirmedEmpty = false;
+
 export type TimerStatus = 'stopped' | 'running' | 'paused' | 'pending_verification' | 'completed';
 
 export interface LibraryViolationRecord {
@@ -890,11 +892,13 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
             8000
           )
         ),
-    fetchAllLoginDirectoryRows(supabase, 8000, {
-      select: 'id,full_name,staff_code',
-      orFilter: 'full_name.like.VIOLATION_%,staff_code.like.VIOL_%',
-      dedupMs: 1500,
-    }),
+    legacyViolationsDirConfirmedEmpty
+      ? Promise.resolve({ rows: [] as any[], complete: true, error: null })
+      : fetchAllLoginDirectoryRows(supabase, 8000, {
+          select: 'id,full_name,staff_code',
+          orFilter: 'full_name.like.VIOLATION_%,staff_code.like.VIOL_%',
+          dedupMs: 5000,
+        }),
   ]);
 
   let nativeSucceeded = false;
@@ -940,6 +944,9 @@ export async function fetchViolations(supabase?: SupabaseClient | null): Promise
   const dirRows = dirOutcome.status === 'fulfilled' ? dirOutcome.value.rows : [];
   if (dirOutcome.status === 'fulfilled') {
     dirComplete = dirOutcome.value.complete;
+    if (nativeSucceeded && dirComplete && dirRows.length === 0) {
+      legacyViolationsDirConfirmedEmpty = true;
+    }
   }
 
   // If neither native table nor full carrier directory succeeded, seed from cache so partial pages/timeouts never drop entries
@@ -1195,18 +1202,6 @@ export function subscribeToViolations(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'library_violations' },
             notifyAll
-          )
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', table: 'user_profiles' },
-            (payload) => {
-              const row = (payload?.new || payload?.old) as any;
-              const fn = typeof row?.full_name === 'string' ? row.full_name : '';
-              const sc = typeof row?.staff_code === 'string' ? row.staff_code : '';
-              if (fn.startsWith('VIOLATION_') || sc.startsWith('VIOL_')) {
-                notifyAll();
-              }
-            }
           )
           .subscribe();
       } catch (err) {

@@ -35,10 +35,13 @@ import { gsapFadeIn, gsapStaggerIn, gsapPopIn, gsapButtonPress } from '../utils/
 import {
   ActivityLog,
   LibraryArea,
+  MONITORING_SESSION_COLUMNS,
   MonitoringSession,
+  OCCUPANCY_RECORD_COLUMNS,
   OccupancyRecord,
   ServerClock,
   TimeSlotDefinition,
+  USER_PROFILE_COLUMNS,
   UserProfile,
 } from '../types/lirc';
 import {
@@ -828,7 +831,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     [profile.id, todayDate]
   );
 
-  const loadDashboardData = useCallback(async (silent = false) => {
+  const loadDashboardData = useCallback(async (silent = false, backgroundRefresh = false) => {
     const tokenAtStart = sessionTransitionTokenRef.current;
     if (!isBrowserOnline()) {
       setTodayRecords((prev) =>
@@ -843,15 +846,18 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
 
     if (!silent) setLoadingDashboard(true);
     try {
+      // During periodic background ticks, skip static/realtime-backed tables (calendar, profile, monitoring_sessions)
       const [sessionsRes, todayRecsRes, myCountRes, logsRes, profileRes, calList, closedList, hoursList] = await Promise.all([
-        supabase
-          .from('monitoring_sessions')
-          .select('*')
-          .eq('status', 'active')
-          .order('started_at', { ascending: false }),
+        backgroundRefresh
+          ? Promise.resolve({ error: null, data: null })
+          : supabase
+              .from('monitoring_sessions')
+              .select(MONITORING_SESSION_COLUMNS)
+              .eq('status', 'active')
+              .order('started_at', { ascending: false }),
         supabase
           .from('occupancy_records')
-          .select('*')
+          .select(OCCUPANCY_RECORD_COLUMNS)
           .eq('record_date', todayDate)
           .order('time_slot', { ascending: true }),
         supabase
@@ -860,18 +866,20 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
           .eq('recorded_by', profile.id),
         supabase
           .from('activity_logs')
-          .select('*')
+          .select('id,action_type,actor_id,actor_name,actor_role,area_id,area_name,target_type,target_id,description,created_at')
           .eq('actor_id', profile.id)
           .order('created_at', { ascending: false })
-          .limit(12),
-        supabase
-          .from('user_profiles')
-          .select('*')
-          .eq('id', profile.id)
-          .maybeSingle(),
-        fetchCalendarActivities(supabase),
-        fetchClosedDaysOfWeek(supabase),
-        fetchTemporaryHourClosures(supabase),
+          .limit(6),
+        backgroundRefresh
+          ? Promise.resolve({ error: null, data: null })
+          : supabase
+              .from('user_profiles')
+              .select(USER_PROFILE_COLUMNS)
+              .eq('id', profile.id)
+              .maybeSingle(),
+        backgroundRefresh ? Promise.resolve(null) : fetchCalendarActivities(supabase),
+        backgroundRefresh ? Promise.resolve(null) : fetchClosedDaysOfWeek(supabase),
+        backgroundRefresh ? Promise.resolve(null) : fetchTemporaryHourClosures(supabase),
       ]);
 
       if (calList) {
@@ -1081,9 +1089,9 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     loadDashboardData();
     const pollTimer = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
-        void loadDashboardData();
+        void loadDashboardData(true, true);
       }
-    }, 60000);
+    }, 180000);
     return () => clearInterval(pollTimer);
   }, [loadDashboardData]);
 
@@ -1647,7 +1655,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               started_at: optimisticSession.started_at,
               records_submitted: 0,
             })
-            .select('*')
+            .select(MONITORING_SESSION_COLUMNS)
             .single();
           if (!insertRes.error && insertRes.data) {
             data = insertRes.data;
@@ -2623,7 +2631,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
               }
               const { data: existingRow } = await supabase
                 .from('occupancy_records')
-                .select('*')
+                .select(OCCUPANCY_RECORD_COLUMNS)
                 .eq('record_date', targetDate)
                 .eq('time_slot', targetSlot)
                 .eq('area_id', targetArea.id)

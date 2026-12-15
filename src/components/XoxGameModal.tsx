@@ -778,12 +778,12 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
         }
       });
 
-    // Lightweight 35s presence heartbeat while XOX is visible (zero DB calls)
+    // Lightweight 55s presence heartbeat while XOX is visible (zero DB calls)
     const heartbeatTimer = window.setInterval(() => {
       if (!isEffectActive) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       announceOnlineNow();
-    }, 35000);
+    }, 55000);
 
     const handleBeforeUnload = () => {
       const me = myProfileRef.current;

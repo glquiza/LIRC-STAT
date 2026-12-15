@@ -225,27 +225,8 @@ export const CalendarActivitiesModal: React.FC<CalendarActivitiesModalProps> = (
       }
     });
 
-    // Safety polling net (every 30 seconds while visible) if realtime websocket hiccups
-    const pollTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        return;
-      }
-      fetchCalendarActivities(supabase).then((fresh) => {
-        onActivitiesUpdatedRef.current(fresh);
-      });
-      fetchClosedDaysOfWeek(supabase).then((freshClosed) => {
-        setClosedDays(freshClosed);
-        onClosedDaysUpdatedRef.current?.(freshClosed);
-      });
-      fetchTemporaryHourClosures(supabase).then((freshHours) => {
-        setHourClosures(freshHours);
-        onHourClosuresUpdatedRef.current?.(freshHours);
-      });
-    }, 30000);
-
     return () => {
       unsubscribe();
-      clearInterval(pollTimer);
     };
   }, [isOpen]);
 

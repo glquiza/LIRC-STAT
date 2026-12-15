@@ -305,3 +305,23 @@ export interface ComputedStatisticalReport {
   missingIntervals: MissingIntervalItem[];
   rawRecords: OccupancyRecord[];
 }
+
+// Explicit Supabase column projections (avoids SELECT * over-fetching)
+export const LIBRARY_AREA_COLUMNS =
+  'id,code,slug,name,description,floor_location,capacity,color_hex,icon_name,display_order,is_active';
+
+export const USER_PROFILE_COLUMNS =
+  'id,email,username,full_name,staff_code,role,assigned_area_id,shift_schedule,is_active,created_at,updated_at';
+
+export const MONITORING_SESSION_COLUMNS =
+  'id,user_id,user_name,staff_code,area_id,area_name,status,started_at,ended_at,records_submitted,created_at';
+
+export const OCCUPANCY_RECORD_COLUMNS =
+  'id,record_date,time_slot,area_id,occupancy_count,recorded_by,recorded_by_name,session_id,notes,recorded_at,is_off_hours_entry,is_corrected,correction_count,last_corrected_by,last_corrected_by_name,last_corrected_at,correction_reason,created_at,updated_at';
+
+export const TIME_SLOT_COLUMNS =
+  'slot_key,label,range_label,start_time,end_time,hour_key,hour_label,period,display_order,is_active';
+
+export const ACTIVITY_LOG_COLUMNS =
+  'id,action_type,actor_id,actor_name,actor_role,area_id,area_name,target_type,target_id,description,metadata,created_at';
+

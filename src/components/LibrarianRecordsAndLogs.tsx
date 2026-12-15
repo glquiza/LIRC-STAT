@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
+  ACTIVITY_LOG_COLUMNS,
   ActivityActionType,
   ActivityLog,
   LibraryArea,
@@ -532,9 +533,9 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
     setLoadingLogs(true);
     let query = supabase
       .from('activity_logs')
-      .select('*')
+      .select(ACTIVITY_LOG_COLUMNS)
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(250);
     if (logActionFilter !== 'ALL' && (logActionFilter as string) !== 'calendar_suspension') {
       query = query.eq('action_type', logActionFilter);
     }

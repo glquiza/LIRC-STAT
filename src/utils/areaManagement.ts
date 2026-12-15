@@ -89,7 +89,7 @@ export async function saveLibraryArea(
     resultArea = data as LibraryArea;
   } else {
     // Generate order if needed
-    const { count } = await supabase.from('library_areas').select('*', { count: 'exact', head: true });
+    const { count } = await supabase.from('library_areas').select('id', { count: 'exact', head: true });
     const nextOrder = (count || 0) + 1;
 
     const { data, error } = await supabase

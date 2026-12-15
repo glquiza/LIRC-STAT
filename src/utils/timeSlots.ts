@@ -1,5 +1,10 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { HourlyBracketDefinition, TimeSlotDefinition, UserProfile } from '../types/lirc';
+import {
+  HourlyBracketDefinition,
+  TIME_SLOT_COLUMNS,
+  TimeSlotDefinition,
+  UserProfile,
+} from '../types/lirc';
 import { isNativeEndpointUnavailable, markNativeEndpointUnavailable } from './supabasePagination';
 
 export const TIME_SLOTS_STORAGE_KEY = 'lirc_library_time_slots';
@@ -308,7 +313,7 @@ export async function fetchTimeSlots(supabase: SupabaseClient): Promise<TimeSlot
   if (!isNativeEndpointUnavailable('library_time_slots')) try {
     const { data, error } = await supabase
       .from('library_time_slots')
-      .select('*')
+      .select(TIME_SLOT_COLUMNS)
       .eq('is_active', true)
       .order('display_order', { ascending: true })
       .order('start_time', { ascending: true });

@@ -325,7 +325,7 @@ export function subscribeToStationDuty(
       }
     });
 
-  // Periodic re-sync & handshake every 45s while visible in case an SA joined after a brief disconnect
+  // Periodic re-sync & handshake every 90s while visible in case an SA joined after a brief disconnect
   const resyncTimer = setInterval(() => {
     if (!isMounted) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
@@ -339,7 +339,7 @@ export function subscribeToStationDuty(
         payload: { ts: Date.now() },
       });
     }
-  }, 45000);
+  }, 90000);
 
   // 2. Cross-tab BroadcastChannel
   let bc: BroadcastChannel | null = null;

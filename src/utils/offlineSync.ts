@@ -3,6 +3,7 @@ import {
   ActivityLog,
   LibraryArea,
   MonitoringSession,
+  OCCUPANCY_RECORD_COLUMNS,
   OccupancyRecord,
   ServerClock,
 } from '../types/lirc';
@@ -704,7 +705,7 @@ async function syncSingleOccupancyCreate(
     // 1. Check if an authoritative record already exists for (record_date, time_slot, area_id)
     const { data: existing, error: lookupErr } = await supabase
       .from('occupancy_records')
-      .select('*')
+      .select(OCCUPANCY_RECORD_COLUMNS)
       .eq('record_date', item.record.record_date)
       .eq('time_slot', item.record.time_slot)
       .eq('area_id', item.record.area_id)
@@ -782,7 +783,7 @@ async function syncSingleOccupancyCreate(
     if (insertRes.error && insertRes.error.code === '23505') {
       const { data: racedExisting } = await supabase
         .from('occupancy_records')
-        .select('*')
+        .select(OCCUPANCY_RECORD_COLUMNS)
         .eq('record_date', item.record.record_date)
         .eq('time_slot', item.record.time_slot)
         .eq('area_id', item.record.area_id)

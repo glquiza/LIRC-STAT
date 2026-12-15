@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { LoginDirectoryItem, ServerClock, UserProfile } from '../types/lirc';
+import { LoginDirectoryItem, ServerClock, USER_PROFILE_COLUMNS, UserProfile } from '../types/lirc';
 import {
   encodeRegistrationStaffCode,
   parseInviteCodeCarrier,
@@ -315,7 +315,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       // Check user profile approval status
       const { data: profileData } = await supabase
         .from('user_profiles')
-        .select('*')
+        .select(USER_PROFILE_COLUMNS)
         .eq('id', signInData.user.id)
         .maybeSingle();
 
