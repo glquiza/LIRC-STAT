@@ -1189,7 +1189,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto overscroll-contain flex-1 p-3.5 sm:p-5 space-y-3">
+        <div className="overflow-y-auto overscroll-contain flex-1 flex flex-col p-3.5 sm:p-5 gap-3">
           {/* Exclusively in-XOX Incoming Invitation Notifications */}
           {incomingInvites.length > 0 && !activeMatch && (
             <div className="space-y-2">
@@ -1541,7 +1541,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
             /* ================================================================
                ONLINE SA LOBBY (INVITATIONS)
             ================================================================ */
-            <div className="space-y-3">
+            <div className="flex-1 flex flex-col gap-3 min-h-0">
               {/* Self Ready Card + Live Count */}
               <div className="px-3 py-2 rounded-xl bg-[#FAF5EE] dark:bg-[#241E18] border border-[#E6D7C3] dark:border-[#383028] flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1563,8 +1563,8 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
               </div>
 
               {onlinePlayers.length === 0 ? (
-                <div className="py-10 px-4 text-center rounded-2xl border border-dashed border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE]/50 dark:bg-[#241E18]/40">
-                  <Users className="w-8 h-8 mx-auto text-[#C5B197] mb-2" />
+                <div className="flex-1 min-h-[220px] px-4 py-8 flex flex-col items-center justify-center text-center rounded-2xl border border-dashed border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE]/50 dark:bg-[#241E18]/40">
+                  <Users className="w-9 h-9 mx-auto text-[#C5B197] mb-2.5" />
                   <p className="text-xs font-bold text-[#332F2B] dark:text-[#F0E8DE]">
                     No other SAs in XOX
                   </p>
@@ -1573,7 +1573,7 @@ export const XoxGameModal: React.FC<XoxGameModalProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
+                <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
                   {onlinePlayers.map((player) => {
                     const pendingInv = outgoingInvites[player.userId];
                     const secsLeft = pendingInv
