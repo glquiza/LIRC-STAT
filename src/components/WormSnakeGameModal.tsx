@@ -1199,24 +1199,24 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                     )}
 
                     {status === 'verse' && activeVerse && (
-                      <div className="w-full max-w-[290px] rounded-2xl bg-[#FAF5EE] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] overflow-hidden shadow-2xl text-left animate-literary-fade">
+                      <div className="w-full max-w-[308px] rounded-2xl bg-[#FAF5EE] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] overflow-hidden shadow-2xl text-left animate-literary-fade">
                         <div className="h-1 w-full bg-gradient-to-r from-[#A83232] via-[#E7B84B] to-[#6DAE11]" />
-                        <div className="p-4 space-y-2.5">
+                        <div className="p-3.5 sm:p-4 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FDF2F2] dark:bg-[#2D1A1A] text-[#A83232] dark:text-[#F59E9E] border border-[#A83232]/25">
                               <BookOpen className="w-3 h-3" />
                               {activeVerse.theme}
                             </span>
-                            <span className="text-[11px] font-stat font-extrabold text-[#7D5B06] dark:text-[#F5D075]">
+                            <span className="text-xs font-stat font-extrabold text-[#7D5B06] dark:text-[#F5D075]">
                               {Math.max(1, Math.ceil(phaseRemainingMs / 1000))}s
                             </span>
                           </div>
 
-                          <p className="text-xs leading-relaxed text-[#332F2B] dark:text-[#F0E8DE] italic">
+                          <p className="text-sm sm:text-[15px] leading-relaxed font-medium text-[#332F2B] dark:text-[#F0E8DE] italic max-h-[175px] overflow-y-auto pr-0.5">
                             &ldquo;{activeVerse.text}&rdquo;
                           </p>
 
-                          <div className="text-[11px] font-heading font-bold text-[#A83232] dark:text-[#E7B84B] text-right">
+                          <div className="text-xs sm:text-[13px] font-heading font-bold text-[#A83232] dark:text-[#E7B84B] text-right">
                             — {activeVerse.reference}
                           </div>
 
