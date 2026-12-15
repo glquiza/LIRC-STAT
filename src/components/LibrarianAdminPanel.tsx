@@ -251,7 +251,7 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
         return;
       }
 
-      const parsed = parseStaffAccount(profile);
+      const parsed = parseStaffAccount(profile, timeSlots);
       if (
         parsed.isRemoved ||
         parsed.isViolationsCarrier ||
@@ -308,7 +308,7 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
       approvedStudentAssistants: approvedSAs,
       allDutySchedules: schedules,
     };
-  }, [rawProfiles]);
+  }, [rawProfiles, timeSlots]);
 
   const librarianAccountsCount = useMemo(
     () => activeStaffAccounts.filter((s) => s.profile.role === 'librarian').length,

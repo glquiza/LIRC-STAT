@@ -1,5 +1,5 @@
-import { LIBRARY_TIME_SLOTS, LibraryArea, UserProfile } from '../types/lirc';
-import { getTimeSlotsFromCache } from './timeSlots';
+import { LIBRARY_TIME_SLOTS, LibraryArea, TimeSlotDefinition, UserProfile } from '../types/lirc';
+import { getOperatingHoursWindow, getTimeSlotsFromCache } from './timeSlots';
 import { formatShortDate } from './statistics';
 
 export const BAGGAGE_AREA_ID = 0;
@@ -1172,7 +1172,10 @@ export function getCleanDisplayStaffCode(rawCode?: string | null): string {
   return code;
 }
 
-export function parseStaffAccount(profile: UserProfile): ParsedStaffAccount {
+export function parseStaffAccount(
+  profile: UserProfile,
+  activeSlots?: TimeSlotDefinition[]
+): ParsedStaffAccount {
   const rawCode = profile.staff_code || '';
   const isInviteCarrier =
     profile.shift_schedule === 'INVITE_CODE' || profile.full_name.startsWith(INVITE_PREFIX);
@@ -1212,9 +1215,10 @@ export function parseStaffAccount(profile: UserProfile): ParsedStaffAccount {
   }
 
   const dutySchedules = parseDutySchedulesFromProfile(profile, displayStaffCode);
+  const opWindow = getOperatingHoursWindow(activeSlots);
   const scheduleSummary =
     profile.role === 'librarian'
-      ? '8:00 AM - 6:00 PM (Full Administration)'
+      ? `${opWindow.startLabel} - ${opWindow.endLabel} (Full Administration)`
       : formatDutyScheduleSummary(dutySchedules);
 
   return {
