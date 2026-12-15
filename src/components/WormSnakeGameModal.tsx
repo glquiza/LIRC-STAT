@@ -6,11 +6,15 @@ import {
   ArrowRight,
   ArrowUp,
   Award,
+  Check,
+  Lock,
   Medal,
+  Palette,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Trophy,
   X,
 } from 'lucide-react';
@@ -24,6 +28,17 @@ import {
   submitWormHighScore,
   WormLeaderboardEntry,
 } from '../utils/wormLeaderboard';
+import {
+  getSkinById,
+  getSnakeSegmentStyle,
+  normalizeSkinList,
+  persistWormSkinProgress,
+  readLocalSkinState,
+  SNAKE_SKINS,
+  SnakeSkinDefinition,
+  SnakeSkinId,
+  writeLocalSkinState,
+} from '../utils/snakeSkins';
 
 interface WormSnakeGameModalProps {
   isOpen: boolean;
@@ -39,6 +54,7 @@ interface GridPoint {
 
 type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 type GameStatus = 'ready' | 'playing' | 'paused' | 'gameover';
+type ModalTab = 'game' | 'skins' | 'leaderboard';
 
 const GRID_SIZE = 18;
 
@@ -94,10 +110,18 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   );
   const [beatHighScore, setBeatHighScore] = useState<boolean>(false);
 
-  // Leaderboard state
-  const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
+  // Tab & Leaderboard state
+  const [activeTab, setActiveTab] = useState<ModalTab>('game');
   const [leaderboardEntries, setLeaderboardEntries] = useState<WormLeaderboardEntry[]>([]);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState<boolean>(false);
+
+  // Snake Skins state
+  const initialSkinState = readLocalSkinState(profile?.id, highScore);
+  const [unlockedSkins, setUnlockedSkins] = useState<SnakeSkinId[]>(initialSkinState.unlockedSkins);
+  const [selectedSkin, setSelectedSkin] = useState<SnakeSkinId>(initialSkinState.selectedSkin);
+  const [previewSkinId, setPreviewSkinId] = useState<SnakeSkinId>(initialSkinState.selectedSkin);
+  const [skinUnlockBanner, setSkinUnlockBanner] = useState<SnakeSkinDefinition | null>(null);
+  const [runUnlockedSkins, setRunUnlockedSkins] = useState<SnakeSkinDefinition[]>([]);
 
   const dirQueueRef = useRef<Direction[]>([]);
   const currentDirRef = useRef<Direction>(INITIAL_DIRECTION);
@@ -106,7 +130,17 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   const scoreRef = useRef<number>(0);
   const highScoreRef = useRef<number>(highScore);
   const persistedHighScoreRef = useRef<number>(highScore);
+  const unlockedSkinsRef = useRef<SnakeSkinId[]>(initialSkinState.unlockedSkins);
+  const selectedSkinRef = useRef<SnakeSkinId>(initialSkinState.selectedSkin);
+  const persistedSelectedSkinRef = useRef<SnakeSkinId>(initialSkinState.selectedSkin);
+  const unlockToastTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  unlockedSkinsRef.current = unlockedSkins;
+  selectedSkinRef.current = selectedSkin;
+
+  const activeSkin = getSkinById(selectedSkin);
+  const previewSkin = getSkinById(previewSkinId);
 
   const loadLeaderboard = useCallback(async () => {
     setLoadingLeaderboard(true);
@@ -120,6 +154,43 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
         persistedHighScoreRef.current = effectiveBest;
         highScoreRef.current = effectiveBest;
         setHighScore(effectiveBest);
+
+        // Merge account-persisted skins with local & score-earned skins
+        const dbSkins = Array.isArray(selfEntry?.unlockedSkins) ? selfEntry.unlockedSkins : [];
+        const mergedUnlocked = normalizeSkinList(
+          [...unlockedSkinsRef.current, ...dbSkins],
+          effectiveBest
+        );
+        const missingInDb = mergedUnlocked.filter((id) => !dbSkins.includes(id));
+
+        const dbSelected = selfEntry?.selectedSkin;
+        const resolvedSelected =
+          dbSelected && mergedUnlocked.includes(dbSelected as SnakeSkinId)
+            ? (dbSelected as SnakeSkinId)
+            : mergedUnlocked.includes(selectedSkinRef.current)
+            ? selectedSkinRef.current
+            : 'classic';
+
+        unlockedSkinsRef.current = mergedUnlocked;
+        selectedSkinRef.current = resolvedSelected;
+        persistedSelectedSkinRef.current =
+          dbSelected && mergedUnlocked.includes(dbSelected as SnakeSkinId)
+            ? (dbSelected as SnakeSkinId)
+            : 'classic';
+
+        setUnlockedSkins(mergedUnlocked);
+        setSelectedSkin(resolvedSelected);
+        setPreviewSkinId(resolvedSelected);
+        writeLocalSkinState(profile.id, {
+          unlockedSkins: mergedUnlocked,
+          selectedSkin: resolvedSelected,
+        });
+
+        if (missingInDb.length > 0 && selfEntry) {
+          void persistWormSkinProgress(supabase, profile, {
+            newSkins: missingInDb,
+          });
+        }
       }
     } finally {
       setLoadingLeaderboard(false);
@@ -141,6 +212,26 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
     [profile, loadLeaderboard]
   );
 
+  const handleEquipSkin = useCallback(
+    (skinId: SnakeSkinId) => {
+      setPreviewSkinId(skinId);
+      if (!unlockedSkinsRef.current.includes(skinId)) return;
+
+      setSelectedSkin(skinId);
+      selectedSkinRef.current = skinId;
+      writeLocalSkinState(profile?.id, {
+        unlockedSkins: unlockedSkinsRef.current,
+        selectedSkin: skinId,
+      });
+
+      if (skinId !== persistedSelectedSkinRef.current) {
+        persistedSelectedSkinRef.current = skinId;
+        void persistWormSkinProgress(supabase, profile, { selectedSkin: skinId });
+      }
+    },
+    [profile]
+  );
+
   const resetGame = useCallback(
     (autoStart = false) => {
       flushHighScoreIfNeeded(false);
@@ -156,29 +247,41 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       setDirection(INITIAL_DIRECTION);
       setScore(0);
       setBeatHighScore(false);
+      setRunUnlockedSkins([]);
       setStatus(autoStart ? 'playing' : 'ready');
     },
     [flushHighScoreIfNeeded]
   );
 
-  // Reset board & sync high scores cleanly each time the modal opens
+  // Reset board & sync high scores + skin progress each time the modal opens
   useEffect(() => {
     if (isOpen) {
       const storedBest = getPersonalStoredHighScore(profile?.id);
       highScoreRef.current = storedBest;
       persistedHighScoreRef.current = storedBest;
       setHighScore(storedBest);
-      setShowLeaderboard(false);
+      const localSkins = readLocalSkinState(profile?.id, storedBest);
+      unlockedSkinsRef.current = localSkins.unlockedSkins;
+      selectedSkinRef.current = localSkins.selectedSkin;
+      setUnlockedSkins(localSkins.unlockedSkins);
+      setSelectedSkin(localSkins.selectedSkin);
+      setPreviewSkinId(localSkins.selectedSkin);
+      setSkinUnlockBanner(null);
+      setActiveTab('game');
       resetGame(false);
       loadLeaderboard();
     } else {
+      if (unlockToastTimerRef.current) {
+        window.clearTimeout(unlockToastTimerRef.current);
+        unlockToastTimerRef.current = null;
+      }
       flushHighScoreIfNeeded(false);
     }
   }, [isOpen, profile?.id, resetGame, loadLeaderboard, flushHighScoreIfNeeded]);
 
   const queueDirection = useCallback(
     (nextDir: Direction) => {
-      if (showLeaderboard || status === 'gameover') return;
+      if (activeTab !== 'game' || status === 'gameover') return;
       if (status === 'ready') {
         if (nextDir !== OPPOSITE_DIR[INITIAL_DIRECTION]) {
           dirQueueRef.current = [nextDir];
@@ -202,7 +305,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
         dirQueueRef.current.push(nextDir);
       }
     },
-    [showLeaderboard, status]
+    [activeTab, status]
   );
 
   // Keyboard controls: W/A/S/D & Arrow keys, Space to start/pause/restart, Escape to close
@@ -213,15 +316,15 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       const key = e.key;
       if (key === 'Escape') {
         e.preventDefault();
-        if (showLeaderboard) {
-          setShowLeaderboard(false);
+        if (activeTab !== 'game') {
+          setActiveTab('game');
         } else {
           onClose();
         }
         return;
       }
 
-      if (showLeaderboard) return;
+      if (activeTab !== 'game') return;
 
       if (key === 'ArrowUp' || key === 'w' || key === 'W') {
         e.preventDefault();
@@ -246,11 +349,11 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, queueDirection, resetGame, showLeaderboard, status]);
+  }, [activeTab, isOpen, onClose, queueDirection, resetGame, status]);
 
   // Core Snake Game Loop
   useEffect(() => {
-    if (!isOpen || showLeaderboard || status !== 'playing') return;
+    if (!isOpen || activeTab !== 'game' || status !== 'playing') return;
 
     const speedMs = Math.max(80, 140 - Math.floor(score / 2) * 4);
     const timer = window.setInterval(() => {
@@ -301,6 +404,41 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
           savePersonalStoredHighScore(nextScore, profile?.id);
         }
 
+        // Check milestone unlocks & persist ONLY newly unlocked skins
+        const newlyUnlocked = SNAKE_SKINS.filter(
+          (skin) =>
+            skin.milestoneScore > 0 &&
+            nextScore >= skin.milestoneScore &&
+            !unlockedSkinsRef.current.includes(skin.id)
+        );
+        if (newlyUnlocked.length > 0) {
+          const newIds = newlyUnlocked.map((s) => s.id);
+          const merged = normalizeSkinList([...unlockedSkinsRef.current, ...newIds], nextScore);
+          unlockedSkinsRef.current = merged;
+          setUnlockedSkins(merged);
+          writeLocalSkinState(profile?.id, {
+            unlockedSkins: merged,
+            selectedSkin: selectedSkinRef.current,
+          });
+
+          const latestUnlock = newlyUnlocked[newlyUnlocked.length - 1];
+          setRunUnlockedSkins((prev) => [
+            ...prev,
+            ...newlyUnlocked.filter((s) => !prev.some((p) => p.id === s.id)),
+          ]);
+          setSkinUnlockBanner(latestUnlock);
+          if (unlockToastTimerRef.current) {
+            window.clearTimeout(unlockToastTimerRef.current);
+          }
+          unlockToastTimerRef.current = window.setTimeout(() => {
+            setSkinUnlockBanner(null);
+          }, 5000);
+
+          void persistWormSkinProgress(supabase, profile, {
+            newSkins: newIds,
+          });
+        }
+
         const nextFood = spawnFood(nextSnake);
         foodRef.current = nextFood;
         setFood(nextFood);
@@ -308,19 +446,22 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
     }, speedMs);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, showLeaderboard, status, score, profile?.id, flushHighScoreIfNeeded]);
+  }, [activeTab, isOpen, status, score, profile, flushHighScoreIfNeeded]);
 
-  const handleToggleLeaderboard = () => {
-    if (!showLeaderboard) {
-      if (status === 'playing') {
-        setStatus('paused');
-      }
-      flushHighScoreIfNeeded(false);
-      setShowLeaderboard(true);
-      loadLeaderboard();
-    } else {
-      setShowLeaderboard(false);
+  const handleSwitchTab = (target: ModalTab) => {
+    const nextTab: ModalTab = activeTab === target ? 'game' : target;
+    if (nextTab !== 'game' && status === 'playing') {
+      setStatus('paused');
     }
+    if (nextTab !== 'game') {
+      flushHighScoreIfNeeded(false);
+    }
+    if (nextTab === 'leaderboard') {
+      void loadLeaderboard();
+    } else if (nextTab === 'skins') {
+      setPreviewSkinId(selectedSkin);
+    }
+    setActiveTab(nextTab);
   };
 
   const handleBoardTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -397,23 +538,43 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                 Library Worm
               </h3>
               <p className="text-[10px] sm:text-[11px] text-[#6E665E] dark:text-[#A6998C] leading-snug truncate">
-                {showLeaderboard ? 'SA High Scores' : 'Snake Game'}
+                {activeTab === 'leaderboard'
+                  ? 'SA High Scores'
+                  : activeTab === 'skins'
+                  ? `Snake Skins · ${unlockedSkins.length}/${SNAKE_SKINS.length} Unlocked`
+                  : activeSkin.name}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={handleToggleLeaderboard}
+              onClick={() => handleSwitchTab('skins')}
+              className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 border cursor-pointer transition shadow-2xs ${
+                activeTab === 'skins'
+                  ? 'bg-[#6DAE11] text-white border-[#6DAE11]'
+                  : 'bg-[#F1F5EE] dark:bg-[#1E2B18] text-[#455436] dark:text-[#B8E638] border-[#71865A]/45 hover:bg-[#E4EDD9]'
+              }`}
+              title="Customize & Unlock Snake Skins"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Skins</span>
+              <span className="px-1 py-0.2 rounded-full text-[9px] font-stat bg-black/10 dark:bg-white/10">
+                {unlockedSkins.length}/{SNAKE_SKINS.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchTab('leaderboard')}
               className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 sm:gap-1.5 border cursor-pointer transition shadow-2xs ${
-                showLeaderboard
+                activeTab === 'leaderboard'
                   ? 'bg-[#A83232] text-white border-[#A83232]'
                   : 'bg-[#FEF9EC] dark:bg-[#2A2212] text-[#7D5B06] dark:text-[#F5D075] border-[#E7B84B]/60 hover:bg-[#F5EBDD]'
               }`}
-              title={showLeaderboard ? 'Back to Snake Game' : 'View Student Assistants Leaderboard'}
+              title={activeTab === 'leaderboard' ? 'Back to Snake Game' : 'View Student Assistants Leaderboard'}
             >
               <Trophy className="w-3.5 h-3.5" />
-              <span>{showLeaderboard ? 'Game' : 'Leaderboard'}</span>
+              <span>{activeTab === 'leaderboard' ? 'Game' : 'Ranks'}</span>
             </button>
             <button
               type="button"
@@ -450,7 +611,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
             </div>
           </div>
 
-          {showLeaderboard ? (
+          {activeTab === 'leaderboard' ? (
           /* ================================================================
              STUDENT ASSISTANTS LEADERBOARD VIEW
           ================================================================ */
@@ -546,11 +707,163 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
             <div className="pt-1 pb-2 flex items-center justify-end">
               <button
                 type="button"
-                onClick={() => setShowLeaderboard(false)}
+                onClick={() => setActiveTab('game')}
                 className="px-4 py-2 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Back to Game</span>
+              </button>
+            </div>
+          </div>
+        ) : activeTab === 'skins' ? (
+          /* ================================================================
+             SNAKE SKINS UNLOCK & SELECTION VIEW
+          ================================================================ */
+          <div className="px-3.5 sm:px-5 py-2.5 space-y-3">
+            {/* Live Skin Preview Stage */}
+            <div className="rounded-2xl border border-[#D6C3A9] dark:border-[#383028] bg-gradient-to-br from-[#FAF5EE] to-[#F2E9DA] dark:from-[#221C16] dark:to-[#181410] p-3 space-y-2.5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-heading font-bold text-[#332F2B] dark:text-[#F0E8DE] truncate">
+                      {previewSkin.name}
+                    </span>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[9px] font-extrabold text-white shadow-2xs"
+                      style={{ background: previewSkin.previewGradient }}
+                    >
+                      {previewSkin.tierLabel}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] truncate mt-0.5">
+                    {previewSkin.tagline}
+                  </p>
+                </div>
+
+                {unlockedSkins.includes(previewSkin.id) ? (
+                  selectedSkin === previewSkin.id ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#6DAE11]/15 text-[#455436] dark:text-[#B8E638] border border-[#6DAE11]/40 text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                      <Check className="w-3 h-3" />
+                      Equipped
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleEquipSkin(previewSkin.id)}
+                      className="px-3 py-1.5 rounded-lg bg-[#A83232] hover:bg-[#8E2828] text-white text-[11px] font-bold cursor-pointer transition shrink-0 shadow-2xs"
+                    >
+                      Use Skin
+                    </button>
+                  )
+                ) : (
+                  <span className="px-2.5 py-1 rounded-lg bg-[#EFE6D8] dark:bg-[#2A231C] text-[#6E665E] dark:text-[#A6998C] border border-[#D6C3A9] dark:border-[#383028] text-[10px] font-bold inline-flex items-center gap-1 shrink-0">
+                    <Lock className="w-3 h-3" />
+                    {highScore}/{previewSkin.milestoneScore} pts
+                  </span>
+                )}
+              </div>
+
+              {/* Mini Board Snake Preview */}
+              <div className="h-12 rounded-xl bg-[#F7F1E7] dark:bg-[#14110E] border border-[#E6D7C3] dark:border-[#383028] px-3 flex items-center justify-between overflow-hidden">
+                <div className="flex items-center gap-1">
+                  {[5, 4, 3, 2, 1].map((segIdx) => (
+                    <div
+                      key={segIdx}
+                      className={`${segIdx === 5 ? 'w-3.5 h-3.5' : 'w-4 h-4'} rounded-[4px] transition-all`}
+                      style={getSnakeSegmentStyle(previewSkin, segIdx, segIdx === 5)}
+                    />
+                  ))}
+                  <div className="relative w-6 h-6 flex items-center justify-center ml-0.5">
+                    <img
+                      src="/snake-head.png"
+                      alt="Preview Head"
+                      draggable={false}
+                      className="w-7 h-7 max-w-none object-contain"
+                      style={{ filter: `drop-shadow(0 0 6px ${previewSkin.headGlow})` }}
+                    />
+                  </div>
+                </div>
+                <span className="w-3.5 h-3.5 rounded-full bg-[#C9413B] border border-[#7E211D] shadow-xs" />
+              </div>
+            </div>
+
+            {/* Milestone Skins Grid */}
+            <div className="grid grid-cols-3 gap-2 max-h-[250px] overflow-y-auto pr-0.5">
+              {SNAKE_SKINS.map((skin) => {
+                const isUnlocked = unlockedSkins.includes(skin.id);
+                const isEquipped = selectedSkin === skin.id;
+                const isPreviewed = previewSkinId === skin.id;
+                const pct =
+                  skin.milestoneScore > 0
+                    ? Math.min(100, Math.round((highScore / skin.milestoneScore) * 100))
+                    : 100;
+
+                return (
+                  <button
+                    key={skin.id}
+                    type="button"
+                    onClick={() => {
+                      if (isUnlocked) {
+                        handleEquipSkin(skin.id);
+                      } else {
+                        setPreviewSkinId(skin.id);
+                      }
+                    }}
+                    className={`relative rounded-xl p-2 text-left border transition cursor-pointer flex flex-col justify-between gap-1.5 ${
+                      isEquipped
+                        ? 'bg-[#F1F5EE] dark:bg-[#1E2917] border-[#6DAE11] ring-2 ring-[#6DAE11]/30'
+                        : isPreviewed
+                        ? 'bg-[#FEF9EC] dark:bg-[#2A2212] border-[#E7B84B] ring-1 ring-[#E7B84B]/50'
+                        : isUnlocked
+                        ? 'bg-white dark:bg-[#1B1714] border-[#E6D7C3] dark:border-[#383028] hover:border-[#A83232]/50'
+                        : 'bg-[#FAF5EE]/75 dark:bg-[#171310] border-[#E6D7C3]/70 dark:border-[#2E2720] opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className="h-2.5 flex-1 rounded-full border border-black/10"
+                        style={{ background: skin.previewGradient }}
+                      />
+                      {isEquipped ? (
+                        <Check className="w-3.5 h-3.5 text-[#6DAE11] shrink-0" />
+                      ) : !isUnlocked ? (
+                        <Lock className="w-3 h-3 text-[#8C8278] shrink-0" />
+                      ) : null}
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-[#332F2B] dark:text-[#F0E8DE] truncate">
+                        {skin.name}
+                      </div>
+                      <div className="text-[9px] font-stat font-semibold text-[#6E665E] dark:text-[#A6998C]">
+                        {skin.milestoneScore === 0 ? 'Starter' : `Reach ${skin.milestoneScore} pts`}
+                      </div>
+                    </div>
+
+                    {!isUnlocked && (
+                      <div className="h-1 w-full rounded-full bg-[#E6D7C3] dark:bg-[#2F2821] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{ width: `${pct}%`, background: skin.previewGradient }}
+                        />
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-0.5 pb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10px] text-[#6E665E] dark:text-[#A6998C]">
+                Unlocked skins save permanently to your account.
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('game')}
+                className="px-4 py-1.5 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer transition shrink-0"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Play</span>
               </button>
             </div>
           </div>
@@ -560,7 +873,38 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
           ================================================================ */
           <>
             {/* Game Board (supports Touch Swipe & Keyboard) */}
-            <div className="px-3.5 sm:px-5 py-1.5 sm:py-2 flex flex-col items-center">
+            <div className="px-3.5 sm:px-5 py-1.5 sm:py-2 flex flex-col items-center relative">
+              {/* Non-blocking Celebratory Skin Unlock Toast */}
+              {skinUnlockBanner && (
+                <div className="mb-1.5 w-full max-w-[330px] px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#332F2B] via-[#4A3828] to-[#332F2B] border border-[#E7B84B] text-white shadow-lg flex items-center justify-between gap-2 animate-bounce">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="w-4 h-4 text-[#FACC15] shrink-0" />
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0 border border-white/60"
+                      style={{ background: skinUnlockBanner.previewGradient }}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15] leading-none">
+                        Skin Unlocked! ({skinUnlockBanner.milestoneScore} pts)
+                      </div>
+                      <div className="text-xs font-heading font-bold truncate">
+                        {skinUnlockBanner.name}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleEquipSkin(skinUnlockBanner.id);
+                      setSkinUnlockBanner(null);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[#E7B84B] hover:bg-[#D9A73A] text-[#332F2B] text-[10px] font-extrabold cursor-pointer transition shrink-0"
+                  >
+                    Equip
+                  </button>
+                </div>
+              )}
+
               <div
                 onTouchStart={handleBoardTouchStart}
                 onTouchMove={handleBoardTouchMove}
@@ -604,19 +948,25 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                             alt="Snake Head"
                             data-dir={direction}
                             draggable={false}
-                            className={`pointer-events-none select-none w-[145%] h-[145%] max-w-none object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.35)] transition-transform duration-75 ${
+                            style={{
+                              filter: `drop-shadow(0 2px ${
+                                activeSkin.milestoneScore >= 100 ? '6px' : '3px'
+                              } ${activeSkin.headGlow})`,
+                            }}
+                            className={`pointer-events-none select-none w-[145%] h-[145%] max-w-none object-contain transition-transform duration-75 ${
                               direction === 'LEFT' ? '-scale-x-100' : ''
                             }`}
                           />
                         )}
                         {isBody && (
                           <div
-                            className={`${isTail ? 'w-[70%] h-[70%]' : 'w-[82%] h-[82%]'} rounded-[4px] border border-[#679E16]/40`}
-                            style={{
-                              backgroundColor:
-                                segIdx % 2 === 1 ? '#9ED926' : isTail ? '#C5F046' : '#84C419',
-                            }}
-                          />
+                            className={`${isTail ? 'w-[70%] h-[70%]' : 'w-[84%] h-[84%]'} rounded-[4px] flex items-center justify-center`}
+                            style={getSnakeSegmentStyle(activeSkin, segIdx, isTail)}
+                          >
+                            {activeSkin.id === 'mythic_prismatic' && segIdx % 2 === 0 && !isTail && (
+                              <span className="w-1 h-1 rounded-full bg-white/85" />
+                            )}
+                          </div>
                         )}
                       </div>
                     );
@@ -671,9 +1021,15 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                           Score: <strong className="font-stat text-white">{score}</strong>
                         </p>
                         {beatHighScore && score > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E7B84B] text-[#332F2B] mb-2.5">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E7B84B] text-[#332F2B] mb-2">
                             <Trophy className="w-3 h-3" />
                             New Highest Score!
+                          </span>
+                        )}
+                        {runUnlockedSkins.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#6DAE11] text-white mb-2">
+                            <Sparkles className="w-3 h-3" />
+                            Unlocked: {runUnlockedSkins.map((s) => s.name).join(', ')}
                           </span>
                         )}
                         <button

@@ -18,6 +18,8 @@ export interface WormLeaderboardEntry {
   fullName: string;
   staffCode?: string;
   highestScore: number;
+  unlockedSkins?: string[];
+  selectedSkin?: string;
   updatedAt: string;
 }
 
@@ -155,11 +157,29 @@ export async function fetchWormLeaderboard(
   // 1. Try native worm_snake_scores table first (authoritative source of truth)
   let usingNativeTable = false;
   if (!isNativeEndpointUnavailable('worm_snake_scores')) try {
-    const { data, error } = await supabase
-      .from('worm_snake_scores')
-      .select('user_id, full_name, staff_code, highest_score, updated_at')
-      .order('highest_score', { ascending: false });
+    const includeSkins = !isNativeEndpointUnavailable('worm_snake_skin_columns');
+    let queryRes: { data: any[] | null; error: any } = includeSkins
+      ? await supabase
+          .from('worm_snake_scores')
+          .select('user_id,full_name,staff_code,highest_score,unlocked_skins,selected_skin,updated_at')
+          .order('highest_score', { ascending: false })
+      : await supabase
+          .from('worm_snake_scores')
+          .select('user_id,full_name,staff_code,highest_score,updated_at')
+          .order('highest_score', { ascending: false });
 
+    if (queryRes.error && includeSkins) {
+      const errMsg = String(queryRes.error.message || '').toLowerCase();
+      if (queryRes.error.code === '42703' || errMsg.includes('unlocked_skins') || errMsg.includes('selected_skin')) {
+        markNativeEndpointUnavailable('worm_snake_skin_columns', queryRes.error);
+        queryRes = await supabase
+          .from('worm_snake_scores')
+          .select('user_id,full_name,staff_code,highest_score,updated_at')
+          .order('highest_score', { ascending: false });
+      }
+    }
+
+    const { data, error } = queryRes;
     if (error) {
       markNativeEndpointUnavailable('worm_snake_scores', error);
     } else if (Array.isArray(data)) {
@@ -172,6 +192,8 @@ export async function fetchWormLeaderboard(
           fullName: String(row.full_name || 'Student Assistant'),
           staffCode: cleanCode || undefined,
           highestScore: Math.max(0, Math.round(Number(row.highest_score) || 0)),
+          unlockedSkins: Array.isArray(row.unlocked_skins) ? row.unlocked_skins : undefined,
+          selectedSkin: typeof row.selected_skin === 'string' ? row.selected_skin : undefined,
           updatedAt: String(row.updated_at || ''),
         });
       }
