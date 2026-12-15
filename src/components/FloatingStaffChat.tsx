@@ -948,7 +948,7 @@ export const FloatingStaffChat: React.FC<FloatingStaffChatProps> = ({ profile })
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
-                  <span>Group Chat</span>
+                  <span>Global Chat</span>
                   {unreadGroupCount > 0 && viewMode !== 'group' && (
                     <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-[#E7B84B] text-[#332F2B] font-extrabold font-stat">
                       {unreadGroupCount}
@@ -1231,7 +1231,7 @@ export const FloatingStaffChat: React.FC<FloatingStaffChatProps> = ({ profile })
                     placeholder={
                       viewMode === 'direct_thread' && activeDmPeer
                         ? `Message ${activeDmPeer.fullName.split(' ')[0]}...`
-                        : 'Message group chat...'
+                        : 'Message global chat...'
                     }
                     className="w-full resize-none rounded-xl border border-[#D6C3A9] dark:border-[#383028] bg-[#FAF5EE]/70 dark:bg-[#25201A] px-3 py-2 text-xs text-[#332F2B] dark:text-[#F0E8DE] placeholder-[#9A9086] focus:outline-none focus:border-[#A83232] max-h-20 overflow-y-auto"
                   />
