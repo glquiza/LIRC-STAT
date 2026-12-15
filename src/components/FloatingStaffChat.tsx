@@ -887,15 +887,6 @@ export const FloatingStaffChat: React.FC<FloatingStaffChatProps> = ({ profile })
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingDmThread ? 'animate-spin' : ''}`} />
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  title="Minimize chat"
-                  aria-label="Minimize chat"
-                  className="p-1.5 rounded-lg hover:bg-[#E6D7C3]/60 dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer transition"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
               </div>
             </div>
           ) : (
@@ -941,15 +932,6 @@ export const FloatingStaffChat: React.FC<FloatingStaffChatProps> = ({ profile })
                           : ''
                       }`}
                     />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsOpen(false)}
-                    title="Minimize chat"
-                    aria-label="Minimize chat"
-                    className="p-1.5 rounded-lg hover:bg-[#E6D7C3]/60 dark:hover:bg-[#383028] text-[#6E665E] dark:text-[#A6998C] cursor-pointer transition"
-                  >
-                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
