@@ -5,6 +5,7 @@ import { LibraryArea, UserProfile } from './types/lirc';
 import { LoginPage } from './components/LoginPage';
 import { StudentAssistantPortal } from './components/StudentAssistantPortal';
 import { LibrarianDashboard } from './components/LibrarianDashboard';
+import { FloatingStaffChat } from './components/FloatingStaffChat';
 import { parseStaffAccount } from './utils/invitationWorkflow';
 import { getStoredStationDutySessions, untrackStationDuty } from './utils/stationDutyTracking';
 import {
@@ -585,22 +586,28 @@ export const App: React.FC = () => {
 
   if (profile.role === 'librarian') {
     return (
-      <LibrarianDashboard
-        profile={profile}
-        areas={areas}
-        onSignOut={handleSignOut}
-        onRefreshAreas={loadAreas}
-      />
+      <>
+        <LibrarianDashboard
+          profile={profile}
+          areas={areas}
+          onSignOut={handleSignOut}
+          onRefreshAreas={loadAreas}
+        />
+        <FloatingStaffChat profile={profile} />
+      </>
     );
   }
 
   return (
-    <StudentAssistantPortal
-      profile={profile}
-      allAreas={areas}
-      onSignOut={handleSignOut}
-      onRefreshAreas={loadAreas}
-    />
+    <>
+      <StudentAssistantPortal
+        profile={profile}
+        allAreas={areas}
+        onSignOut={handleSignOut}
+        onRefreshAreas={loadAreas}
+      />
+      <FloatingStaffChat profile={profile} />
+    </>
   );
 };
 
