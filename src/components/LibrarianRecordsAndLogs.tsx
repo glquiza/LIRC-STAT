@@ -170,6 +170,80 @@ export function isInternalCarrierActivityLog(log: ActivityLog): boolean {
 }
 
 /**
+ * Condenses non-calendar activity descriptions so the Activity Logs "Details"
+ * column avoids repeating the Staff Member name, action badge, or system title.
+ */
+function formatConciseLogDetails(log: ActivityLog): string {
+  const raw = (log.description || '').trim();
+  const meta = (log.metadata || {}) as Record<string, unknown>;
+  const area = (log.area_name || '').trim();
+
+  const stripActorPrefix = (text: string): string => {
+    let clean = text.trim();
+    if (log.actor_name) {
+      const escaped = log.actor_name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      clean = clean.replace(new RegExp(`^${escaped}\\s+`, 'i'), '');
+    }
+    return clean.trim();
+  };
+
+  switch (log.action_type) {
+    case 'user_login': {
+      const metaId = typeof meta.identifier === 'string' ? meta.identifier.trim() : '';
+      const parenMatch = raw.match(/\(([^)]+)\)\s*$/);
+      const handle = metaId || (parenMatch ? parenMatch[1].trim() : '');
+      return handle ? `Account: @${handle}` : 'Portal session started';
+    }
+    case 'user_logout':
+      return 'Session ended';
+    case 'session_started':
+      return area ? `Monitoring ${area}` : stripActorPrefix(raw) || 'Started monitoring';
+    case 'session_ended': {
+      const countMatch = raw.match(/\((\d+)\s*record/i);
+      const count =
+        typeof meta.records_submitted === 'number'
+          ? meta.records_submitted
+          : countMatch
+          ? Number(countMatch[1])
+          : null;
+      if (area && count !== null) {
+        return `${area} · ${count} logged`;
+      }
+      return area || stripActorPrefix(raw) || 'Ended monitoring';
+    }
+    case 'occupancy_submitted': {
+      const count = typeof meta.occupancy_count === 'number' ? meta.occupancy_count : null;
+      const slot = typeof meta.time_slot === 'string' ? meta.time_slot : '';
+      if (area && count !== null) {
+        const slotLabel = slot ? ` · ${formatSlotRangeLabel(slot)}` : '';
+        return `${area} · ${count} students${slotLabel}`;
+      }
+      const clean = stripActorPrefix(raw).replace(/^recorded\s+/i, '');
+      return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : raw;
+    }
+    case 'staff_created': {
+      const regMatch = raw.match(/^New\s+(.+?)\s+account registered:\s*(.+)$/i);
+      if (regMatch) {
+        const roleLabel = regMatch[1].replace(/student assistant/i, 'SA').replace(/librarian/i, 'Librarian');
+        return `New ${roleLabel}: ${regMatch[2].trim()}`;
+      }
+      const clean = stripActorPrefix(raw);
+      return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : raw;
+    }
+    default: {
+      let clean = stripActorPrefix(raw)
+        .replace(/\s+(to|of)\s+LIRC MANAGEMENT SYSTEM/gi, '')
+        .replace(/^edited\s+/i, '')
+        .replace(/^generated report for\s+/i, 'Report: ')
+        .replace(/^exported\s+/i, 'Exported ')
+        .trim();
+      if (!clean) return raw || '—';
+      return clean.charAt(0).toUpperCase() + clean.slice(1);
+    }
+  }
+}
+
+/**
  * Detects whether an activity log entry is associated with a class suspension or calendar activity,
  * and formats the Status badge and Details description into clean, human-readable text.
  */
@@ -206,16 +280,16 @@ export function parseCalendarLogDetails(
       isCalendar: false,
       badgeLabel: meta.label,
       badgeClass: meta.badge,
-      details: desc,
+      details: formatConciseLogDetails(log),
     };
   }
 
-  // Determine action verb
-  let actionVerb = 'Declared class suspension';
+  // Determine concise action verb
+  let actionVerb = 'Declared';
   if (actionTypeStr === 'staff_updated' || actionTypeStr === 'calendar_updated' || desc.includes('updated')) {
-    actionVerb = 'Updated class suspension';
+    actionVerb = 'Updated';
   } else if (actionTypeStr === 'staff_deleted' || actionTypeStr === 'calendar_removed' || desc.includes('deleted') || desc.includes('removed')) {
-    actionVerb = 'Removed class suspension';
+    actionVerb = 'Removed';
   }
 
   // Extract raw title from description:
@@ -1971,7 +2045,10 @@ export const LibrarianRecordsAndLogs: React.FC<LibrarianRecordsAndLogsProps> = (
                               ? 'Librarian'
                               : log.actor_name}
                           </td>
-                          <td className="py-2.5 px-4 text-[#332F2B] leading-relaxed min-w-[240px] max-w-[440px] break-words">
+                          <td
+                            className="py-2.5 px-4 text-[#332F2B] leading-relaxed min-w-[200px] max-w-[400px] break-words"
+                            title={log.description}
+                          >
                             {parsed.details}
                           </td>
                           <td className="py-2.5 px-4 text-right whitespace-nowrap">
