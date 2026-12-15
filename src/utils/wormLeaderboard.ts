@@ -66,18 +66,18 @@ export function getPersonalStoredHighScore(userId?: string): number {
     if (userId) {
       const map = getLeaderboardCache();
       const cachedScore = map[userId]?.highestScore;
-      if (typeof cachedScore === 'number' && cachedScore > 0) {
+      if (typeof cachedScore === 'number' && Number.isFinite(cachedScore) && cachedScore >= 0) {
         return cachedScore;
       }
       const userRaw = localStorage.getItem(`${HIGH_SCORE_STORAGE_KEY}_${userId}`);
-      if (userRaw) {
+      if (userRaw !== null) {
         const p = parseInt(userRaw, 10);
-        if (Number.isFinite(p) && p > 0) return p;
+        if (Number.isFinite(p) && p >= 0) return p;
       }
     }
     const raw = localStorage.getItem(HIGH_SCORE_STORAGE_KEY);
     const parsed = raw ? parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   } catch {
     return 0;
   }
@@ -152,23 +152,8 @@ export async function fetchWormLeaderboard(
     });
   };
 
-  // Seed from local browser cache
-  const localCache = getLeaderboardCache();
-  Object.values(localCache).forEach(mergeEntry);
-
-  if (currentProfile && currentProfile.role === 'student_assistant') {
-    const parsedSelf = parseStaffAccount(currentProfile);
-    const localBest = getPersonalStoredHighScore(currentProfile.id);
-    mergeEntry({
-      userId: currentProfile.id,
-      fullName: currentProfile.full_name || 'Student Assistant',
-      staffCode: parsedSelf.displayStaffCode || currentProfile.staff_code,
-      highestScore: localBest,
-      updatedAt: '',
-    });
-  }
-
-  // 1. Try native worm_snake_scores table if migration is applied (skipped once unavailable)
+  // 1. Try native worm_snake_scores table first (authoritative source of truth)
+  let usingNativeTable = false;
   if (!isNativeEndpointUnavailable('worm_snake_scores')) try {
     const { data, error } = await supabase
       .from('worm_snake_scores')
@@ -178,9 +163,10 @@ export async function fetchWormLeaderboard(
     if (error) {
       markNativeEndpointUnavailable('worm_snake_scores', error);
     } else if (Array.isArray(data)) {
+      usingNativeTable = true;
       for (const row of data as any[]) {
         if (!row.user_id) continue;
-        mergeEntry({
+        entriesByUser.set(String(row.user_id), {
           userId: String(row.user_id),
           fullName: String(row.full_name || 'Student Assistant'),
           staffCode: row.staff_code ? String(row.staff_code) : undefined,
@@ -190,19 +176,39 @@ export async function fetchWormLeaderboard(
       }
     }
   } catch {
-    // Table may not exist yet; fall through to carrier directory
+    // Table may not exist yet or offline -> fall back to local cache & carrier directory
   }
 
-  // 2. Query active Student Assistants and score carriers via get_login_directory
+  if (!usingNativeTable) {
+    // Fallback offline/legacy seeding from local browser cache
+    const localCache = getLeaderboardCache();
+    Object.values(localCache).forEach(mergeEntry);
+
+    if (currentProfile && currentProfile.role === 'student_assistant') {
+      const parsedSelf = parseStaffAccount(currentProfile);
+      const localBest = getPersonalStoredHighScore(currentProfile.id);
+      mergeEntry({
+        userId: currentProfile.id,
+        fullName: currentProfile.full_name || 'Student Assistant',
+        staffCode: parsedSelf.displayStaffCode || currentProfile.staff_code,
+        highestScore: localBest,
+        updatedAt: '',
+      });
+    }
+  }
+
+  // 2. Query active Student Assistants (plus legacy score carriers only if native table isn't active)
   try {
     const { rows: dirData, error: dirErr } = await fetchAllLoginDirectoryRows(supabase, 8000, {
       select: 'id,full_name,staff_code,role,shift_schedule',
-      orFilter:
-        'role.eq.student_assistant,full_name.like.SNAKE_SCORE::%,staff_code.like.SNAKE_SC::%',
+      orFilter: usingNativeTable
+        ? 'role.eq.student_assistant'
+        : 'role.eq.student_assistant,full_name.like.SNAKE_SCORE::%,staff_code.like.SNAKE_SC::%',
       notLikes: [
         { column: 'full_name', pattern: 'VIOLATION_%' },
         { column: 'full_name', pattern: 'CALENDAR_%' },
         { column: 'full_name', pattern: 'INVITE_CODE::%' },
+        ...(usingNativeTable ? [{ column: 'full_name', pattern: 'SNAKE_SCORE::%' }] : []),
       ],
       dedupMs: 5000,
     });
@@ -210,8 +216,8 @@ export async function fetchWormLeaderboard(
       for (const row of dirData as any[]) {
         const fn = String(row.full_name || '');
 
-        // Score carrier row
-        if (fn.startsWith(SNAKE_SCORE_CARRIER_PREFIX)) {
+        // Score carrier row (legacy fallback only when native table is unavailable)
+        if (!usingNativeTable && fn.startsWith(SNAKE_SCORE_CARRIER_PREFIX)) {
           const decoded = parseScoreCarrier(fn);
           if (decoded) {
             mergeEntry({
@@ -225,17 +231,20 @@ export async function fetchWormLeaderboard(
           continue;
         }
 
-        // Approved active Student Assistant profile
+        // Approved active Student Assistant profile (0 default if not yet in worm_snake_scores)
         if (row.role === 'student_assistant' && !isCarrierProfile(row) && row.shift_schedule !== 'REMOVED') {
           const parsed = parseStaffAccount(row as UserProfile);
           if (parsed.approvalStatus === 'approved') {
-            mergeEntry({
-              userId: String(row.id),
-              fullName: fn || 'Student Assistant',
-              staffCode: parsed.displayStaffCode || row.staff_code,
-              highestScore: 0,
-              updatedAt: '',
-            });
+            const uid = String(row.id);
+            if (!entriesByUser.has(uid)) {
+              entriesByUser.set(uid, {
+                userId: uid,
+                fullName: fn || 'Student Assistant',
+                staffCode: parsed.displayStaffCode || row.staff_code,
+                highestScore: 0,
+                updatedAt: '',
+              });
+            }
           }
         }
       }
@@ -244,12 +253,17 @@ export async function fetchWormLeaderboard(
     console.warn('[WormLeaderboard] directory query warning:', err);
   }
 
-  // Update local cache
+  // Update local cache cleanly to match authoritative DB values
   const nextCache: Record<string, WormLeaderboardEntry> = {};
   entriesByUser.forEach((val, key) => {
     nextCache[key] = val;
   });
   saveLeaderboardCache(nextCache);
+
+  if (usingNativeTable && currentProfile?.id) {
+    const dbSelfScore = entriesByUser.get(currentProfile.id)?.highestScore ?? 0;
+    savePersonalStoredHighScore(dbSelfScore, currentProfile.id);
+  }
 
   // Rank strictly highest to lowest, tie-break alphabetically by fullName
   return Array.from(entriesByUser.values()).sort((a, b) => {

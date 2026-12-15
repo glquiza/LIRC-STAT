@@ -114,13 +114,11 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       setLeaderboardEntries(ranked);
       if (profile?.id) {
         const selfEntry = ranked.find((e) => e.userId === profile.id);
-        if (selfEntry && selfEntry.highestScore > persistedHighScoreRef.current) {
-          persistedHighScoreRef.current = selfEntry.highestScore;
-        }
-        if (selfEntry && selfEntry.highestScore > highScoreRef.current) {
-          highScoreRef.current = selfEntry.highestScore;
-          setHighScore(selfEntry.highestScore);
-        }
+        const dbBest = selfEntry ? selfEntry.highestScore : 0;
+        const effectiveBest = Math.max(scoreRef.current, dbBest);
+        persistedHighScoreRef.current = effectiveBest;
+        highScoreRef.current = effectiveBest;
+        setHighScore(effectiveBest);
       }
     } finally {
       setLoadingLeaderboard(false);
