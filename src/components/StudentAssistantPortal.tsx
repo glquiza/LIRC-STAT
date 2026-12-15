@@ -153,6 +153,64 @@ interface StudentAssistantPortalProps {
 const PAGE_SIZE = 15;
 const LOCAL_RECORD_OVERRIDES_KEY = 'lirc_student_count_overrides_v1';
 
+interface DailyActivityDisplay {
+  label: string;
+  timeLabel: string;
+  dotColor: string;
+}
+
+/**
+ * Formats an activity log row into a single-line, readable summary for the SA portal card.
+ */
+function formatDailyActivityLog(log: ActivityLog, todayPht: string): DailyActivityDisplay {
+  const dt = new Date(log.created_at);
+  let timeLabel = formatTimestampPHT(log.created_at);
+  if (!Number.isNaN(dt.getTime())) {
+    const phtDate = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    if (phtDate === todayPht) {
+      timeLabel = dt.toLocaleTimeString('en-US', {
+        timeZone: 'Asia/Manila',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+    }
+  }
+
+  const area = log.area_name?.trim();
+  switch (log.action_type) {
+    case 'user_login':
+      return { label: 'Signed in', timeLabel, dotColor: '#2C6B4B' };
+    case 'user_logout':
+      return { label: 'Signed out', timeLabel, dotColor: '#8C7B6E' };
+    case 'session_started':
+      return { label: area ? `Entered ${area}` : 'Entered area', timeLabel, dotColor: '#1F5A8A' };
+    case 'session_ended':
+      return { label: area ? `Exited ${area}` : 'Exited area', timeLabel, dotColor: '#8C7B6E' };
+    case 'occupancy_submitted':
+      return { label: area ? `Logged ${area}` : 'Logged count', timeLabel, dotColor: '#2C6B4B' };
+    case 'record_corrected':
+      return { label: area ? `Edited ${area}` : 'Edited record', timeLabel, dotColor: '#B7791F' };
+    case 'record_backfilled':
+      return { label: area ? `Backfilled ${area}` : 'Backfilled record', timeLabel, dotColor: '#A83232' };
+    default: {
+      let clean = (log.description || '')
+        .replace(/\s*\([^)]*\)\s*$/g, '')
+        .replace(/\s+(to|of)\s+LIRC MANAGEMENT SYSTEM/gi, '')
+        .trim();
+      if (log.actor_name && clean.toLowerCase().startsWith(log.actor_name.toLowerCase())) {
+        clean = clean.slice(log.actor_name.length).trim();
+        if (clean) clean = clean.charAt(0).toUpperCase() + clean.slice(1);
+      }
+      return {
+        label: clean || log.description || 'Activity recorded',
+        timeLabel,
+        dotColor: '#8C7B6E',
+      };
+    }
+  }
+}
+
 interface LocalRecordOverride {
   count: number;
   notes?: string;
@@ -4212,24 +4270,43 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             </div>
 
             <div className="lg:col-span-5 literary-card p-5">
-              <h3 className="text-base font-heading font-bold text-[#332F2B] mb-3 pb-2.5 border-b border-[#E6D7C3]">
-                Your Daily Activity
-              </h3>
+              <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-[#E6D7C3]">
+                <h3 className="text-base font-heading font-bold text-[#332F2B]">
+                  Daily Activity
+                </h3>
+                {myActivityLogs.length > 0 && (
+                  <span className="text-[11px] font-stat text-[#6E665E]">
+                    Recent
+                  </span>
+                )}
+              </div>
               {myActivityLogs.length === 0 ? (
-                <p className="text-xs text-[#6E665E] py-6 text-center">No activity logged yet.</p>
+                <p className="text-xs text-[#6E665E] py-5 text-center">No activity logged yet.</p>
               ) : (
-                <div className="space-y-2.5 max-h-60 overflow-y-auto">
-                  {myActivityLogs.slice(0, 6).map((log) => (
-                    <div
-                      key={log.id}
-                      className="text-xs pb-2.5 border-b border-[#E6D7C3]/60 last:border-0"
-                    >
-                      <div className="text-[#332F2B]">{log.description}</div>
-                      <div className="text-[11px] text-[#6E665E] mt-0.5 font-stat">
-                        {formatTimestampPHT(log.created_at)}
+                <div className="divide-y divide-[#E6D7C3]/60">
+                  {myActivityLogs.slice(0, 5).map((log) => {
+                    const item = formatDailyActivityLog(log, todayDate);
+                    return (
+                      <div
+                        key={log.id}
+                        className="py-2 flex items-center justify-between gap-3 text-xs"
+                        title={log.description}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: item.dotColor }}
+                          />
+                          <span className="font-medium text-[#332F2B] truncate">
+                            {item.label}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-[#6E665E] font-stat whitespace-nowrap shrink-0">
+                          {item.timeLabel}
+                        </span>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
