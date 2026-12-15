@@ -760,14 +760,11 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         label: 'Advanced Settings',
         group: 'Records & Administration',
         icon: SlidersHorizontal,
-        badge:
-          closedDaysOfWeek.length > 0 && temporaryHourClosures.filter((c) => c.isActive).length > 0
-            ? `${closedDaysOfWeek.length} Day, ${temporaryHourClosures.filter((c) => c.isActive).length} Hr Closed`
-            : closedDaysOfWeek.length > 0
-            ? `${closedDaysOfWeek.length} Closed`
-            : temporaryHourClosures.filter((c) => c.isActive).length > 0
-            ? `${temporaryHourClosures.filter((c) => c.isActive).length} Hr Closed`
-            : undefined,
+        badge: (() => {
+          const activeHourClosures = temporaryHourClosures.filter((c) => c.isActive).length;
+          const totalClosures = closedDaysOfWeek.length + activeHourClosures;
+          return totalClosures > 0 ? totalClosures : undefined;
+        })(),
         badgeTone: 'mustard',
       },
       {
