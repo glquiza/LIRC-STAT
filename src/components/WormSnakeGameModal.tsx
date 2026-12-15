@@ -6,7 +6,9 @@ import {
   ArrowRight,
   ArrowUp,
   Award,
+  BookOpen,
   Check,
+  HeartHandshake,
   Lock,
   Medal,
   Palette,
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
+import { drawRandomBibleVerse, BibleVerseEntry } from '../utils/bibleVerses';
 import { getCleanDisplayStaffCode } from '../utils/invitationWorkflow';
 import {
   fetchWormLeaderboard,
@@ -53,8 +56,19 @@ interface GridPoint {
 }
 
 type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
-type GameStatus = 'ready' | 'playing' | 'paused' | 'gameover';
+type GameStatus =
+  | 'ready'
+  | 'playing'
+  | 'paused'
+  | 'second_chance'
+  | 'verse'
+  | 'countdown'
+  | 'gameover';
 type ModalTab = 'game' | 'skins' | 'leaderboard';
+
+const SECOND_CHANCE_MS = 5000;
+const BIBLE_VERSE_MS = 10000;
+const RESUME_COUNTDOWN_MS = 3000;
 
 const GRID_SIZE = 18;
 
@@ -123,6 +137,11 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   const [skinUnlockBanner, setSkinUnlockBanner] = useState<SnakeSkinDefinition | null>(null);
   const [runUnlockedSkins, setRunUnlockedSkins] = useState<SnakeSkinDefinition[]>([]);
 
+  // Second Chance state
+  const [usedSecondChance, setUsedSecondChance] = useState<boolean>(false);
+  const [activeVerse, setActiveVerse] = useState<BibleVerseEntry | null>(null);
+  const [phaseRemainingMs, setPhaseRemainingMs] = useState<number>(0);
+
   const dirQueueRef = useRef<Direction[]>([]);
   const currentDirRef = useRef<Direction>(INITIAL_DIRECTION);
   const snakeRef = useRef<GridPoint[]>(INITIAL_SNAKE);
@@ -130,12 +149,16 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
   const scoreRef = useRef<number>(0);
   const highScoreRef = useRef<number>(highScore);
   const persistedHighScoreRef = useRef<number>(highScore);
+  const statusRef = useRef<GameStatus>(status);
+  const usedSecondChanceRef = useRef<boolean>(false);
   const unlockedSkinsRef = useRef<SnakeSkinId[]>(initialSkinState.unlockedSkins);
   const selectedSkinRef = useRef<SnakeSkinId>(initialSkinState.selectedSkin);
   const persistedSelectedSkinRef = useRef<SnakeSkinId>(initialSkinState.selectedSkin);
   const unlockToastTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
+  statusRef.current = status;
+  usedSecondChanceRef.current = usedSecondChance;
   unlockedSkinsRef.current = unlockedSkins;
   selectedSkinRef.current = selectedSkin;
 
@@ -242,6 +265,10 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       scoreRef.current = 0;
       currentDirRef.current = INITIAL_DIRECTION;
       dirQueueRef.current = [];
+      usedSecondChanceRef.current = false;
+      setUsedSecondChance(false);
+      setActiveVerse(null);
+      setPhaseRemainingMs(0);
       setSnake(freshSnake);
       setFood(freshFood);
       setDirection(INITIAL_DIRECTION);
@@ -252,6 +279,73 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
     },
     [flushHighScoreIfNeeded]
   );
+
+  // Choose a safe direction (or unwrap snake if boxed in) before resuming after Second Chance
+  const prepareSafeResumeState = useCallback(() => {
+    const prevSnake = snakeRef.current;
+    const curDir = currentDirRef.current;
+    const head = prevSnake[0];
+    const bodyOccupied = new Set(prevSnake.slice(0, -1).map((s) => `${s.x},${s.y}`));
+
+    const isSafeCell = (pt: GridPoint) =>
+      pt.x >= 0 &&
+      pt.x < GRID_SIZE &&
+      pt.y >= 0 &&
+      pt.y < GRID_SIZE &&
+      !bodyOccupied.has(`${pt.x},${pt.y}`);
+
+    const perpendiculars: Direction[] =
+      curDir === 'UP' || curDir === 'DOWN' ? ['RIGHT', 'LEFT'] : ['UP', 'DOWN'];
+    const candidates: Direction[] = [curDir, ...perpendiculars];
+
+    let chosenDir: Direction | null = null;
+    for (const dir of candidates) {
+      const delta = DIR_DELTA[dir];
+      const step1 = { x: head.x + delta.x, y: head.y + delta.y };
+      if (!isSafeCell(step1)) continue;
+      // Prefer a direction that also has room to move on step 2
+      const step2 = { x: step1.x + delta.x, y: step1.y + delta.y };
+      if (isSafeCell(step2) || !chosenDir) {
+        chosenDir = dir;
+        if (isSafeCell(step2)) break;
+      }
+    }
+
+    if (chosenDir) {
+      currentDirRef.current = chosenDir;
+      dirQueueRef.current = [];
+      setDirection(chosenDir);
+      return;
+    }
+
+    // Fallback if completely boxed in: safely unwrap same-length snake near center while keeping score
+    const targetLen = Math.min(prevSnake.length, GRID_SIZE - 4);
+    const startX = Math.min(GRID_SIZE - 5, Math.max(targetLen - 1, Math.floor(GRID_SIZE / 2)));
+    const safeSnake: GridPoint[] = [];
+    for (let i = 0; i < targetLen; i++) {
+      safeSnake.push({ x: Math.max(0, startX - i), y: 9 });
+    }
+    snakeRef.current = safeSnake;
+    currentDirRef.current = 'RIGHT';
+    dirQueueRef.current = [];
+    setSnake(safeSnake);
+    setDirection('RIGHT');
+    const curFood = foodRef.current;
+    if (safeSnake.some((s) => s.x === curFood.x && s.y === curFood.y)) {
+      const nextFood = spawnFood(safeSnake);
+      foodRef.current = nextFood;
+      setFood(nextFood);
+    }
+  }, []);
+
+  const handleAcceptSecondChance = useCallback(() => {
+    if (statusRef.current !== 'second_chance') return;
+    usedSecondChanceRef.current = true;
+    setUsedSecondChance(true);
+    setActiveVerse(drawRandomBibleVerse());
+    setPhaseRemainingMs(BIBLE_VERSE_MS);
+    setStatus('verse');
+  }, []);
 
   // Reset board & sync high scores + skin progress each time the modal opens
   useEffect(() => {
@@ -281,7 +375,15 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
 
   const queueDirection = useCallback(
     (nextDir: Direction) => {
-      if (activeTab !== 'game' || status === 'gameover') return;
+      if (
+        activeTab !== 'game' ||
+        status === 'gameover' ||
+        status === 'second_chance' ||
+        status === 'verse' ||
+        status === 'countdown'
+      ) {
+        return;
+      }
       if (status === 'ready') {
         if (nextDir !== OPPOSITE_DIR[INITIAL_DIRECTION]) {
           dirQueueRef.current = [nextDir];
@@ -343,13 +445,52 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
         if (status === 'ready') setStatus('playing');
         else if (status === 'playing') setStatus('paused');
         else if (status === 'paused') setStatus('playing');
+        else if (status === 'second_chance') handleAcceptSecondChance();
         else if (status === 'gameover') resetGame(true);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeTab, isOpen, onClose, queueDirection, resetGame, status]);
+  }, [activeTab, handleAcceptSecondChance, isOpen, onClose, queueDirection, resetGame, status]);
+
+  // Single state-machine timer for Second Chance (5s) -> Bible Verse (10s) -> Countdown (3s) -> Resume
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'game') return;
+    if (status !== 'second_chance' && status !== 'verse' && status !== 'countdown') return;
+
+    const totalMs =
+      status === 'second_chance'
+        ? SECOND_CHANCE_MS
+        : status === 'verse'
+        ? BIBLE_VERSE_MS
+        : RESUME_COUNTDOWN_MS;
+
+    const deadline = Date.now() + totalMs;
+    setPhaseRemainingMs(totalMs);
+
+    const timer = window.setInterval(() => {
+      const rem = Math.max(0, deadline - Date.now());
+      setPhaseRemainingMs(rem);
+
+      if (rem <= 0) {
+        window.clearInterval(timer);
+        if (status === 'second_chance') {
+          setStatus('gameover');
+          flushHighScoreIfNeeded(true);
+        } else if (status === 'verse') {
+          setPhaseRemainingMs(RESUME_COUNTDOWN_MS);
+          setStatus('countdown');
+        } else if (status === 'countdown') {
+          prepareSafeResumeState();
+          setPhaseRemainingMs(0);
+          setStatus('playing');
+        }
+      }
+    }, 100);
+
+    return () => window.clearInterval(timer);
+  }, [activeTab, flushHighScoreIfNeeded, isOpen, prepareSafeResumeState, status]);
 
   // Core Snake Game Loop
   useEffect(() => {
@@ -357,6 +498,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
 
     const speedMs = Math.max(80, 140 - Math.floor(score / 2) * 4);
     const timer = window.setInterval(() => {
+      if (statusRef.current !== 'playing') return;
       const nextDir = dirQueueRef.current.shift() || currentDirRef.current;
       currentDirRef.current = nextDir;
       setDirection(nextDir);
@@ -368,23 +510,25 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
       const nextHead: GridPoint = { x: head.x + delta.x, y: head.y + delta.y };
 
       // Wall collision check
-      if (
+      const hitWall =
         nextHead.x < 0 ||
         nextHead.x >= GRID_SIZE ||
         nextHead.y < 0 ||
-        nextHead.y >= GRID_SIZE
-      ) {
-        setStatus('gameover');
-        flushHighScoreIfNeeded(true);
-        return;
-      }
+        nextHead.y >= GRID_SIZE;
 
-      const ateFood = nextHead.x === currentFood.x && nextHead.y === currentFood.y;
+      const ateFood = !hitWall && nextHead.x === currentFood.x && nextHead.y === currentFood.y;
       const bodyToCheck = ateFood ? prevSnake : prevSnake.slice(0, -1);
-      const hitSelf = bodyToCheck.some((seg) => seg.x === nextHead.x && seg.y === nextHead.y);
-      if (hitSelf) {
-        setStatus('gameover');
-        flushHighScoreIfNeeded(true);
+      const hitSelf =
+        !hitWall && bodyToCheck.some((seg) => seg.x === nextHead.x && seg.y === nextHead.y);
+
+      if (hitWall || hitSelf) {
+        if (!usedSecondChanceRef.current) {
+          setPhaseRemainingMs(SECOND_CHANCE_MS);
+          setStatus('second_chance');
+        } else {
+          setStatus('gameover');
+          flushHighScoreIfNeeded(true);
+        }
         return;
       }
 
@@ -450,10 +594,12 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
 
   const handleSwitchTab = (target: ModalTab) => {
     const nextTab: ModalTab = activeTab === target ? 'game' : target;
-    if (nextTab !== 'game' && status === 'playing') {
-      setStatus('paused');
-    }
     if (nextTab !== 'game') {
+      if (status === 'playing') {
+        setStatus('paused');
+      } else if (status === 'second_chance') {
+        setStatus('gameover');
+      }
       flushHighScoreIfNeeded(false);
     }
     if (nextTab === 'leaderboard') {
@@ -1012,6 +1158,94 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                       </>
                     )}
 
+                    {status === 'second_chance' && (
+                      <div className="w-full max-w-[260px] rounded-2xl bg-[#FFFFFF] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] p-4 shadow-2xl text-center space-y-3 animate-literary-fade">
+                        <div className="w-11 h-11 rounded-full bg-[#F1F5EE] dark:bg-[#1E2E17] border border-[#6DAE11]/40 text-[#6DAE11] flex items-center justify-center mx-auto">
+                          <HeartHandshake className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-base font-heading font-extrabold text-[#332F2B] dark:text-[#F0E8DE]">
+                            Second Chance?
+                          </h4>
+                          <p className="text-[11px] text-[#6E665E] dark:text-[#A6998C] mt-0.5">
+                            Keep your score ({score}) with a short verse.
+                          </p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-stat font-bold text-[#A83232] dark:text-[#E7B84B]">
+                            <span>Time left</span>
+                            <span>{Math.max(1, Math.ceil(phaseRemainingMs / 1000))}s</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-[#EFE6D8] dark:bg-[#2F2821] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#6DAE11] to-[#E7B84B] transition-[width] duration-100"
+                              style={{
+                                width: `${Math.min(100, Math.max(0, (phaseRemainingMs / SECOND_CHANCE_MS) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleAcceptSecondChance}
+                          className="w-full py-2 px-4 rounded-xl bg-[#6DAE11] hover:bg-[#5B940D] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Continue</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {status === 'verse' && activeVerse && (
+                      <div className="w-full max-w-[290px] rounded-2xl bg-[#FAF5EE] dark:bg-[#1E1914] border border-[#E6D7C3] dark:border-[#383028] overflow-hidden shadow-2xl text-left animate-literary-fade">
+                        <div className="h-1 w-full bg-gradient-to-r from-[#A83232] via-[#E7B84B] to-[#6DAE11]" />
+                        <div className="p-4 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FDF2F2] dark:bg-[#2D1A1A] text-[#A83232] dark:text-[#F59E9E] border border-[#A83232]/25">
+                              <BookOpen className="w-3 h-3" />
+                              {activeVerse.theme}
+                            </span>
+                            <span className="text-[11px] font-stat font-extrabold text-[#7D5B06] dark:text-[#F5D075]">
+                              {Math.max(1, Math.ceil(phaseRemainingMs / 1000))}s
+                            </span>
+                          </div>
+
+                          <p className="text-xs leading-relaxed text-[#332F2B] dark:text-[#F0E8DE] italic">
+                            &ldquo;{activeVerse.text}&rdquo;
+                          </p>
+
+                          <div className="text-[11px] font-heading font-bold text-[#A83232] dark:text-[#E7B84B] text-right">
+                            — {activeVerse.reference}
+                          </div>
+
+                          <div className="h-1.5 w-full rounded-full bg-[#E6D7C3] dark:bg-[#2F2821] overflow-hidden pt-0">
+                            <div
+                              className="h-full rounded-full bg-[#6DAE11] transition-[width] duration-100"
+                              style={{
+                                width: `${Math.min(100, Math.max(0, (phaseRemainingMs / BIBLE_VERSE_MS) * 100))}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {status === 'countdown' && (
+                      <div className="flex flex-col items-center justify-center space-y-2 animate-literary-fade">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#F5EBDD]">
+                          Get Ready to Resume
+                        </span>
+                        <div className="w-16 h-16 rounded-full bg-[#6DAE11] border-4 border-[#E7B84B] text-white font-stat font-extrabold text-3xl flex items-center justify-center shadow-xl animate-pulse">
+                          {Math.max(1, Math.ceil(phaseRemainingMs / 1000))}
+                        </div>
+                        <span className="text-[11px] text-[#E6D7C3]">
+                          Score preserved: <strong className="text-white font-stat">{score}</strong>
+                        </span>
+                      </div>
+                    )}
+
                     {status === 'gameover' && (
                       <>
                         <p className="text-base font-heading font-extrabold text-white mb-1">
@@ -1070,10 +1304,11 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                   ) : (
                     <button
                       type="button"
+                      disabled={status === 'second_chance' || status === 'verse' || status === 'countdown'}
                       onClick={() =>
                         status === 'gameover' ? resetGame(true) : setStatus('playing')
                       }
-                      className="flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg bg-[#6DAE11] hover:bg-[#5B940D] text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition touch-manipulation"
+                      className="flex-1 sm:flex-initial justify-center px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg bg-[#6DAE11] hover:bg-[#5B940D] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer transition touch-manipulation"
                     >
                       <Play className="w-3.5 h-3.5 sm:w-3 sm:h-3 fill-current" />
                       <span>{status === 'paused' ? 'Resume' : 'Play'}</span>
