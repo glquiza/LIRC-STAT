@@ -1132,26 +1132,92 @@ export async function removeViolation(
   supabase?: SupabaseClient | null,
   carrierId?: string
 ): Promise<boolean> {
-  // 1. Mark as deleted locally
+  return removeMultipleViolations([{ id, carrierId }], supabase);
+}
+
+/**
+ * Batch-remove multiple violation records in a single local cache write,
+ * batched database `.in()` delete query, and single Realtime broadcast.
+ */
+export async function removeMultipleViolations(
+  items: Array<{ id: string; carrierId?: string }>,
+  supabase?: SupabaseClient | null
+): Promise<boolean> {
+  if (!Array.isArray(items) || items.length === 0) return true;
+
   violationsMutationEpoch += 1;
-  recordDeletedViolationId(id);
-  if (carrierId) recordDeletedViolationId(carrierId);
-
   const current = getViolationsFromStorage();
-  const targetRecord = current.find((r) => r.id === id);
-  const resolvedCarrierId = carrierId || targetRecord?.carrierId;
-  if (resolvedCarrierId) recordDeletedViolationId(resolvedCarrierId);
+  const byId = new Map(current.map((r) => [r.id, r]));
 
-  const updated = current.filter((r) => r.id !== id);
-  saveViolationsToStorage(updated, false);
-  enqueueViolationDelete(id, resolvedCarrierId);
+  const idSet = new Set<string>();
+  const allDeletedTokens: string[] = [];
+  const resolvedItems: Array<{ id: string; carrierId?: string }> = [];
 
-  // 2. Broadcast cross-tab/remote change without blocking UI
-  broadcastViolatorsChange('deleted', { id }, supabase, false);
+  for (const item of items) {
+    if (!item?.id || idSet.has(item.id)) continue;
+    idSet.add(item.id);
+    const resolvedCarrierId = item.carrierId || byId.get(item.id)?.carrierId;
+    resolvedItems.push({ id: item.id, carrierId: resolvedCarrierId });
+    allDeletedTokens.push(item.id);
+    if (resolvedCarrierId) allDeletedTokens.push(resolvedCarrierId);
+  }
 
-  // 3. Synchronize asynchronously in background
+  recordDeletedViolationId(...allDeletedTokens);
+  saveViolationsToStorage(current.filter((r) => !idSet.has(r.id)), false);
+
+  // Clean up any offline queue entries and queue fallback deletes first
+  for (const item of resolvedItems) {
+    enqueueViolationDelete(item.id, item.carrierId);
+  }
+
+  broadcastViolatorsChange(
+    'deleted',
+    resolvedItems.length === 1
+      ? { id: resolvedItems[0].id }
+      : { ids: resolvedItems.map((i) => i.id) },
+    supabase,
+    false
+  );
+
+  // Batch-delete native table rows in a single SQL query per 100 IDs when online
   if (supabase && isBrowserOnline()) {
-    void syncViolatorsQueue(supabase);
+    const nativeEligibleIds = resolvedItems
+      .filter((i) => !i.carrierId || i.carrierId.startsWith('viol_'))
+      .map((i) => i.id);
+
+    const directlyDeletedIds = new Set<string>();
+    if (!isNativeEndpointUnavailable('library_violations') && nativeEligibleIds.length > 0) {
+      for (let i = 0; i < nativeEligibleIds.length; i += 100) {
+        const chunk = nativeEligibleIds.slice(i, i + 100);
+        try {
+          const { error } = await supabase
+            .from('library_violations')
+            .delete()
+            .in('id', chunk);
+          if (!error) {
+            chunk.forEach((id) => directlyDeletedIds.add(id));
+          } else if (!isNetworkError(error)) {
+            markNativeEndpointUnavailable('library_violations', error);
+            break;
+          }
+        } catch {
+          // Leave queued for background retry
+        }
+      }
+    }
+
+    if (directlyDeletedIds.size > 0) {
+      const latestQueue = getViolatorsQueue();
+      setViolatorsQueue(
+        latestQueue.filter(
+          (q) => !(q.action === 'delete' && directlyDeletedIds.has(q.violationId))
+        )
+      );
+    }
+
+    if (directlyDeletedIds.size < resolvedItems.length) {
+      void syncViolatorsQueue(supabase);
+    }
   }
 
   return true;

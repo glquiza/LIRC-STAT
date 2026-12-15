@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  CheckSquare,
   ChevronDown,
   Clock,
   Download,
@@ -21,6 +22,7 @@ import {
   RefreshCw,
   Search,
   ShieldAlert,
+  Square,
   Trash2,
   User,
   UserCheck,
@@ -50,6 +52,7 @@ import {
   formatTimerDurationText,
   getCachedViolationsImmediate,
   LibraryViolationRecord,
+  removeMultipleViolations,
   removeViolation,
   resolveEffectiveTimerStatus,
   subscribeToViolations,
@@ -119,8 +122,10 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
   const [editingDurationId, setEditingDurationId] = useState<string | null>(null);
   const [editingDurationMinutes, setEditingDurationMinutes] = useState<string>('');
 
-  // Deletion modal state
+  // Deletion modal & multi-select state
   const [recordToDelete, setRecordToDelete] = useState<LibraryViolationRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState<boolean>(false);
   const [deleting, setDeleting] = useState<boolean>(false);
 
   // Wall-clock tick for running countdowns
@@ -184,6 +189,21 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       window.removeEventListener('online', handleOnline);
     };
   }, []);
+
+  // Prune any selected IDs that are no longer present (e.g. deleted remotely)
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const existing = new Set(records.map((r) => r.id));
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (existing.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [records]);
 
   // Transition an expired running timer to awaiting staff verification (pinned & highlighted until verified)
   const transitionExpiredTimers = (list: LibraryViolationRecord[]) => {
@@ -442,13 +462,37 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
     }
   };
 
-  // Handle Delete Confirmation
+  // Handle Single & Batch Delete Confirmation
+  const selectedRecordsList = useMemo(
+    () => records.filter((r) => selectedIds.has(r.id)),
+    [records, selectedIds]
+  );
+
   const handleConfirmDelete = async () => {
-    if (!recordToDelete) return;
+    const targets = recordToDelete
+      ? [recordToDelete]
+      : confirmBatchDelete
+      ? selectedRecordsList
+      : [];
+    if (targets.length === 0) return;
+
     setDeleting(true);
     try {
-      await removeViolation(recordToDelete.id, supabase, recordToDelete.carrierId);
+      if (targets.length === 1) {
+        await removeViolation(targets[0].id, supabase, targets[0].carrierId);
+      } else {
+        await removeMultipleViolations(
+          targets.map((r) => ({ id: r.id, carrierId: r.carrierId })),
+          supabase
+        );
+      }
       setRecordToDelete(null);
+      setConfirmBatchDelete(false);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        targets.forEach((t) => next.delete(t.id));
+        return next;
+      });
       setRecords(getCachedViolationsImmediate());
     } catch (err) {
       console.error('[ViolatorsLogbook] Remove error:', err);
@@ -787,10 +831,54 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
       {/* Violations Table / List */}
       <div className="bg-white dark:bg-[#1B1714] rounded-2xl border border-stone-200 dark:border-[#383028] shadow-sm overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-stone-200 dark:border-[#383028] flex flex-wrap items-center justify-between gap-3 bg-stone-50/50 dark:bg-[#201C18]">
-          <div>
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h2 className="text-sm font-bold text-stone-900 dark:text-[#F0E8DE] uppercase tracking-wider">
               Recorded Violations ({filteredRecords.length})
             </h2>
+            {selectedIds.size > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 dark:bg-red-950/60 text-[#A83232] dark:text-[#FF8A8A] border border-red-200 dark:border-red-900/60">
+                {selectedIds.size} selected
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {selectedIds.size === 0 &&
+              filteredRecords.some((r) => resolveEffectiveTimerStatus(r) === 'completed') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const completedIds = filteredRecords
+                      .filter((r) => resolveEffectiveTimerStatus(r) === 'completed')
+                      .map((r) => r.id);
+                    setSelectedIds(new Set(completedIds));
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl border border-stone-200 dark:border-[#383028] bg-white dark:bg-[#251F1A] hover:bg-stone-100 dark:hover:bg-[#332B24] text-stone-700 dark:text-[#D6C7B7] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <CheckSquare className="w-3.5 h-3.5 text-emerald-600 dark:text-[#71865A]" />
+                  <span>Select Completed</span>
+                </button>
+              )}
+
+            {selectedIds.size > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set())}
+                  className="px-2.5 py-1.5 rounded-xl border border-stone-200 dark:border-[#383028] bg-white dark:bg-[#251F1A] hover:bg-stone-100 dark:hover:bg-[#332B24] text-stone-600 dark:text-[#D6C7B7] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmBatchDelete(true)}
+                  className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove Selected ({selectedIds.size})</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -814,7 +902,43 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
             <table className="w-full text-left border-collapse min-w-[700px]">
               <thead>
                 <tr className="bg-stone-100/70 dark:bg-[#251F1A] border-b border-stone-200 dark:border-[#383028] text-[11px] font-bold text-stone-600 dark:text-[#A6998C] uppercase tracking-wider">
-                  <th className="py-3 px-4 w-12 text-center whitespace-nowrap">#</th>
+                  <th className="py-3 px-3 w-10 text-center whitespace-nowrap">
+                    {(() => {
+                      const allSelected =
+                        filteredRecords.length > 0 &&
+                        filteredRecords.every((r) => selectedIds.has(r.id));
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (allSelected) {
+                              setSelectedIds((prev) => {
+                                const next = new Set(prev);
+                                filteredRecords.forEach((r) => next.delete(r.id));
+                                return next;
+                              });
+                            } else {
+                              setSelectedIds((prev) => {
+                                const next = new Set(prev);
+                                filteredRecords.forEach((r) => next.add(r.id));
+                                return next;
+                              });
+                            }
+                          }}
+                          title={allSelected ? 'Deselect all visible' : 'Select all visible'}
+                          aria-label={allSelected ? 'Deselect all visible' : 'Select all visible'}
+                          className="inline-flex items-center justify-center text-stone-500 hover:text-[#A83232] dark:text-[#A6998C] dark:hover:text-[#E25D5D] cursor-pointer"
+                        >
+                          {allSelected ? (
+                            <CheckSquare className="w-4 h-4 text-[#A83232] dark:text-[#E25D5D]" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      );
+                    })()}
+                  </th>
+                  <th className="py-3 px-3 w-10 text-center whitespace-nowrap">#</th>
                   <th className="py-3 px-4 whitespace-nowrap">Violator & Student Info</th>
                   <th className="py-3 px-4 whitespace-nowrap">Violation Details</th>
                   <th className="py-3 px-4 whitespace-nowrap">Recorded By</th>
@@ -833,11 +957,15 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                   const isEditingThisDuration = editingDurationId === record.id;
                   const isPendingSync = isViolationPendingSync(record.id);
 
+                  const isSelected = selectedIds.has(record.id);
+
                   return (
                     <tr
                       key={record.id}
                       className={`transition ${
-                        effStatus === 'pending_verification'
+                        isSelected
+                          ? 'bg-red-50/60 dark:bg-red-950/30'
+                          : effStatus === 'pending_verification'
                           ? 'bg-amber-100/80 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-950/65 border-l-4 border-l-amber-500 ring-1 ring-inset ring-amber-300/80 dark:ring-amber-700/60'
                           : effStatus === 'running'
                           ? 'bg-red-50/20 dark:bg-red-950/15 hover:bg-amber-50/30 dark:hover:bg-amber-950/20'
@@ -846,8 +974,32 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                           : 'hover:bg-amber-50/30 dark:hover:bg-amber-950/20'
                       }`}
                     >
+                      {/* Row Selection Checkbox */}
+                      <td className="py-3.5 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(record.id)) next.delete(record.id);
+                              else next.add(record.id);
+                              return next;
+                            });
+                          }}
+                          title={isSelected ? 'Deselect record' : 'Select record for batch removal'}
+                          aria-label={isSelected ? 'Deselect record' : 'Select record'}
+                          className="inline-flex items-center justify-center text-stone-400 hover:text-[#A83232] dark:text-[#8F8275] dark:hover:text-[#E25D5D] cursor-pointer"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="w-4 h-4 text-[#A83232] dark:text-[#E25D5D]" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      </td>
+
                       {/* Index */}
-                      <td className="py-3.5 px-4 text-center font-mono text-stone-400 dark:text-[#8F8275] text-[11px]">
+                      <td className="py-3.5 px-3 text-center font-mono text-stone-400 dark:text-[#8F8275] text-[11px]">
                         {index + 1}
                       </td>
 
@@ -1067,31 +1219,62 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
         )}
       </div>
 
-      {/* Delete Confirmation Modal */}
-      {recordToDelete &&
+      {/* Single & Multiple Delete Confirmation Modal */}
+      {(recordToDelete || (confirmBatchDelete && selectedRecordsList.length > 0)) &&
         createPortal(
           <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-[#332F2B]/65 dark:bg-black/80 backdrop-blur-[2px] animate-fade-in">
             <div className="bg-white dark:bg-[#1E1915] rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-stone-200 dark:border-[#383028] max-h-[90vh] overflow-y-auto">
             <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-[#E25D5D] flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <h3 className="text-base font-bold text-stone-900 dark:text-[#F0E8DE] text-center">
-              Remove Violation Record?
-            </h3>
-            <p className="text-xs text-stone-600 dark:text-[#C5B7A8] text-center mt-2 leading-relaxed">
-              Are you sure you want to remove the violation record for{' '}
-              <strong className="text-stone-900 dark:text-[#FFFFFF]">{recordToDelete.violator_name}</strong> (
-              {recordToDelete.student_id})?
-            </p>
-            <p className="text-[11px] text-stone-400 dark:text-[#8F8275] text-center mt-1">
-              This action will remove the record and its timer from the logbook.
+            {recordToDelete ? (
+              <>
+                <h3 className="text-base font-bold text-stone-900 dark:text-[#F0E8DE] text-center">
+                  Remove Violation Record?
+                </h3>
+                <p className="text-xs text-stone-600 dark:text-[#C5B7A8] text-center mt-2 leading-relaxed">
+                  Are you sure you want to remove the violation record for{' '}
+                  <strong className="text-stone-900 dark:text-[#FFFFFF]">{recordToDelete.violator_name}</strong> (
+                  {recordToDelete.student_id})?
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 className="text-base font-bold text-stone-900 dark:text-[#F0E8DE] text-center">
+                  Remove {selectedRecordsList.length} Violation Records?
+                </h3>
+                <p className="text-xs text-stone-600 dark:text-[#C5B7A8] text-center mt-2 leading-relaxed">
+                  Are you sure you want to permanently remove all{' '}
+                  <strong className="text-stone-900 dark:text-[#FFFFFF]">{selectedRecordsList.length}</strong> selected
+                  violation records?
+                </p>
+                <div className="mt-3 rounded-xl bg-stone-50 dark:bg-[#251F1A] border border-stone-200 dark:border-[#383028] px-3 py-2 text-[11px] text-stone-600 dark:text-[#D6C7B7] space-y-1 max-h-28 overflow-y-auto">
+                  {selectedRecordsList.slice(0, 4).map((r) => (
+                    <div key={r.id} className="flex items-center justify-between gap-2 truncate">
+                      <span className="font-semibold truncate">{r.violator_name}</span>
+                      <span className="font-mono text-[10px] text-stone-400 shrink-0">{r.student_id}</span>
+                    </div>
+                  ))}
+                  {selectedRecordsList.length > 4 && (
+                    <div className="text-[10px] text-stone-400 pt-0.5">
+                      +{selectedRecordsList.length - 4} more selected
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+            <p className="text-[11px] text-stone-400 dark:text-[#8F8275] text-center mt-2">
+              This action will remove the selected record(s) and their timer(s) from the logbook.
             </p>
 
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
                 type="button"
                 disabled={deleting}
-                onClick={() => setRecordToDelete(null)}
+                onClick={() => {
+                  setRecordToDelete(null);
+                  setConfirmBatchDelete(false);
+                }}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-stone-700 dark:text-[#D6C7B7] bg-stone-100 dark:bg-[#251F1A] hover:bg-stone-200 dark:hover:bg-[#332B24] transition cursor-pointer"
               >
                 Cancel
@@ -1103,7 +1286,11 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 {deleting && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                <span>Yes, Remove Record</span>
+                <span>
+                  {recordToDelete
+                    ? 'Yes, Remove Record'
+                    : `Yes, Remove All (${selectedRecordsList.length})`}
+                </span>
               </button>
             </div>
           </div>
