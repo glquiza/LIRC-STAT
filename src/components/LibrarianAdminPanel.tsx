@@ -53,6 +53,7 @@ import {
   EXEMPT_DUTY_AREAS,
   formatTimeSlotLabel,
   generateRandomInviteCode,
+  getCleanDisplayStaffCode,
   InvitationCodeRecord,
   isCarrierProfile,
   isCalendarCarrierProfile,
@@ -2427,7 +2428,7 @@ export const LibrarianAdminPanel: React.FC<LibrarianAdminPanelProps> = ({
               <div className="text-[#A83232] font-mono font-semibold">@{deletingStaff.username}</div>
               <div className="text-[#6E665E] font-stat">
                 {deletingStaff.role === 'librarian' ? 'Librarian' : 'Student Assistant'} ·{' '}
-                {deletingStaff.staff_code}
+                {getCleanDisplayStaffCode(deletingStaff.staff_code)}
               </div>
             </div>
 

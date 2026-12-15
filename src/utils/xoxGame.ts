@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
-import { parseStaffAccount } from './invitationWorkflow';
+import { getCleanDisplayStaffCode, parseStaffAccount } from './invitationWorkflow';
 import {
   clearNativeEndpointUnavailable,
   isNativeEndpointUnavailable,
@@ -226,10 +226,11 @@ export async function fetchXoxLeaderboard(
           const nextLocalMap: Record<string, XoxLeaderboardEntry> = {};
           for (const row of data as any[]) {
             if (!row?.user_id) continue;
+            const cleanCode = getCleanDisplayStaffCode(row.staff_code);
             const entry = normalizeLeaderboardEntry({
               userId: String(row.user_id),
               fullName: String(row.full_name || 'Student Assistant'),
-              staffCode: row.staff_code ? String(row.staff_code) : undefined,
+              staffCode: cleanCode || undefined,
               totalMatches: Number(row.total_matches) || 0,
               wins: Number(row.wins) || 0,
               losses: Number(row.losses) || 0,

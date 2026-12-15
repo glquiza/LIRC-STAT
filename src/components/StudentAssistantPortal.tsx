@@ -103,6 +103,7 @@ import {
   DutyScheduleAssignment,
   EXEMPT_DUTY_AREAS,
   formatTimeSlotLabel,
+  getCleanDisplayStaffCode,
   getDayNameForDate,
   isNonStatisticalArea,
   isScheduleMatchingDay,
@@ -754,7 +755,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       void trackStationDuty(supabase, {
         userId: profile.id,
         userName: profile.full_name,
-        staffCode: profile.staff_code,
+        staffCode: getCleanDisplayStaffCode(profile.staff_code),
         areaId: station.id,
         areaName: station.name,
         startedAt: new Date().toISOString(),
@@ -1431,7 +1432,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       trackStationDuty(supabase, {
         userId: profile.id,
         userName: profile.full_name,
-        staffCode: profile.staff_code,
+        staffCode: getCleanDisplayStaffCode(profile.staff_code),
         areaId: area.id,
         areaName: area.name,
         startedAt: new Date().toISOString(),
@@ -1475,7 +1476,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
         profile.id,
         area.id,
         profile.full_name,
-        profile.staff_code,
+        getCleanDisplayStaffCode(profile.staff_code),
         area.name
       );
 
@@ -1551,7 +1552,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
     const optimisticSession = createLocalOfflineMonitoringSession(
       profile.id,
       profile.full_name || 'Staff',
-      profile.staff_code || '',
+      getCleanDisplayStaffCode(profile.staff_code),
       {
         ...area,
         id: targetAreaId,
@@ -1648,7 +1649,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
             .insert({
               user_id: profile.id,
               user_name: profile.full_name || 'Staff',
-              staff_code: profile.staff_code || '',
+              staff_code: getCleanDisplayStaffCode(profile.staff_code),
               area_id: resolvedAreaId,
               area_name: resolvedAreaName,
               status: 'active',
@@ -1737,7 +1738,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
       profile.id,
       exitedAreaId,
       profile.full_name,
-      profile.staff_code,
+      getCleanDisplayStaffCode(profile.staff_code),
       areaName
     );
     const matchingShifts = dutyStatus.todayShifts.filter((s) => s.areaId === exitedAreaId);
@@ -5479,7 +5480,7 @@ export const StudentAssistantPortal: React.FC<StudentAssistantPortalProps> = ({
                     My Assigned Weekly Duty Schedule
                   </h3>
                   <p className="text-xs text-[#6E665E] truncate">
-                    {profile.full_name} (@{profile.username} · {profile.staff_code}) — View your fixed weekly area rotations (MWF, TTh, Saturday)
+                    {profile.full_name} (@{profile.username} · {getCleanDisplayStaffCode(profile.staff_code)}) — View your fixed weekly area rotations (MWF, TTh, Saturday)
                   </p>
                 </div>
               </div>

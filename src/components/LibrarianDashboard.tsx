@@ -100,6 +100,7 @@ import {
   DutyScheduleAssignment,
   EXEMPT_DUTY_AREAS,
   formatTimeSlotLabel,
+  getCleanDisplayStaffCode,
   getDayGroupForDate,
   isCarrierProfile,
   isNonStatisticalArea,
@@ -323,7 +324,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
         areaId: s.area_id,
         areaName: s.area_name,
         userName: s.user_name,
-        staffCode: s.staff_code,
+        staffCode: getCleanDisplayStaffCode(s.staff_code),
         isStatistical: true,
       });
     });
@@ -335,7 +336,7 @@ export const LibrarianDashboard: React.FC<LibrarianDashboardProps> = ({
           areaId: s.areaId,
           areaName: s.areaName,
           userName: s.userName,
-          staffCode: s.staffCode,
+          staffCode: getCleanDisplayStaffCode(s.staffCode),
           isStatistical: false,
         });
       }

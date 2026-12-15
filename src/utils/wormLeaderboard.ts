@@ -1,6 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { UserProfile } from '../types/lirc';
-import { isCarrierProfile, parseStaffAccount } from './invitationWorkflow';
+import { getCleanDisplayStaffCode, isCarrierProfile, parseStaffAccount } from './invitationWorkflow';
 import {
   fetchAllLoginDirectoryRows,
   invalidateLoginDirectoryCache,
@@ -166,10 +166,11 @@ export async function fetchWormLeaderboard(
       usingNativeTable = true;
       for (const row of data as any[]) {
         if (!row.user_id) continue;
+        const cleanCode = getCleanDisplayStaffCode(row.staff_code);
         entriesByUser.set(String(row.user_id), {
           userId: String(row.user_id),
           fullName: String(row.full_name || 'Student Assistant'),
-          staffCode: row.staff_code ? String(row.staff_code) : undefined,
+          staffCode: cleanCode || undefined,
           highestScore: Math.max(0, Math.round(Number(row.highest_score) || 0)),
           updatedAt: String(row.updated_at || ''),
         });

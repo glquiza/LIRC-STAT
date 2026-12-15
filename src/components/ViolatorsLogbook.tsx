@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
+import { getCleanDisplayStaffCode } from '../utils/invitationWorkflow';
 import {
   getOfflineSyncStatus,
   isViolationPendingSync,
@@ -409,7 +410,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
           violation: cleanViolation,
           recorded_by_id: profile.id,
           recorded_by_name: profile.full_name || 'Student Assistant',
-          recorded_by_staff_code: profile.staff_code || '',
+          recorded_by_staff_code: getCleanDisplayStaffCode(profile.staff_code),
           timer_duration_seconds: durationSeconds,
           notes: notes.trim(),
         },
@@ -894,7 +895,7 @@ export const ViolatorsLogbook: React.FC<ViolatorsLogbookProps> = ({
                         </div>
                         {record.recorded_by_staff_code && (
                           <div className="text-[10px] text-stone-400 dark:text-[#8F8275] font-mono ml-5">
-                            Code: {record.recorded_by_staff_code}
+                            Code: {getCleanDisplayStaffCode(record.recorded_by_staff_code)}
                           </div>
                         )}
                       </td>

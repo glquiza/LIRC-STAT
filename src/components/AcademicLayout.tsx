@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { TimeSlotDefinition, UserProfile } from '../types/lirc';
+import { getCleanDisplayStaffCode } from '../utils/invitationWorkflow';
 import { TopProgressBar } from './TopProgressBar';
 import { gsapPopIn } from '../utils/animations';
 import { ThemeToggle } from '../context/ThemeContext';
@@ -703,7 +704,7 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
                       {profile.full_name}
                     </div>
                     <div className="text-[10px] text-[#6E665E] leading-tight">
-                      {profile.staff_code}
+                      {getCleanDisplayStaffCode(profile.staff_code)}
                     </div>
                   </div>
                   <ChevronDown className="w-3.5 h-3.5 text-[#6E665E] hidden sm:block shrink-0" />
@@ -729,7 +730,7 @@ export const AcademicLayout: React.FC<AcademicLayoutProps> = ({
                     </div>
 
                     <div className="px-4 py-2.5 text-[11px] text-[#6E665E] border-b border-[#E6D7C3]">
-                      <div>Staff ID: <strong className="text-[#332F2B] font-stat">{profile.staff_code}</strong></div>
+                      <div>Staff ID: <strong className="text-[#332F2B] font-stat">{getCleanDisplayStaffCode(profile.staff_code)}</strong></div>
                     </div>
 
                     <div className="px-2 pt-1.5">

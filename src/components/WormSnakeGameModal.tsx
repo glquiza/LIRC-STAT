@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
+import { getCleanDisplayStaffCode } from '../utils/invitationWorkflow';
 import {
   fetchWormLeaderboard,
   getPersonalStoredHighScore,
@@ -522,7 +523,7 @@ export const WormSnakeGameModal: React.FC<WormSnakeGameModalProps> = ({
                           </div>
                           {entry.staffCode && (
                             <span className="text-[10px] font-mono text-[#6E665E] dark:text-[#A6998C]">
-                              {entry.staffCode}
+                              {getCleanDisplayStaffCode(entry.staffCode)}
                             </span>
                           )}
                         </div>

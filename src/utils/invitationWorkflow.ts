@@ -1153,6 +1153,25 @@ export function resolveStudentAssistantDutyStatus(
   };
 }
 
+/**
+ * Extracts a clean, user-facing staff/student ID from an encoded
+ * `staff_code` (`APPROVED_REQ::<id>::...`, `PENDING_REQ::...`, `REJECTED_REQ::...`).
+ */
+export function getCleanDisplayStaffCode(rawCode?: string | null): string {
+  const code = (rawCode || '').trim();
+  if (!code) return '';
+  if (code.startsWith(PENDING_PREFIX)) {
+    return code.slice(PENDING_PREFIX.length).split('::')[0] || 'SA-PENDING';
+  }
+  if (code.startsWith(REJECTED_PREFIX)) {
+    return code.slice(REJECTED_PREFIX.length).split('::')[0] || 'SA-REJECTED';
+  }
+  if (code.startsWith(APPROVED_PREFIX)) {
+    return code.slice(APPROVED_PREFIX.length).split('::')[0] || 'SA-2026';
+  }
+  return code;
+}
+
 export function parseStaffAccount(profile: UserProfile): ParsedStaffAccount {
   const rawCode = profile.staff_code || '';
   const isInviteCarrier =
@@ -1163,7 +1182,7 @@ export function parseStaffAccount(profile: UserProfile): ParsedStaffAccount {
 
   let isRegistrationRequest = false;
   let approvalStatus: RegistrationApprovalStatus = 'approved';
-  let displayStaffCode = profile.staff_code;
+  let displayStaffCode = getCleanDisplayStaffCode(rawCode);
   let inviteCode: string | null = null;
   let courseDepartment = '';
 
@@ -1171,26 +1190,23 @@ export function parseStaffAccount(profile: UserProfile): ParsedStaffAccount {
     approvalStatus = 'rejected';
   } else if (rawCode.startsWith(PENDING_PREFIX)) {
     const rest = rawCode.slice(PENDING_PREFIX.length);
-    const [studentId, invCode, courseDept] = rest.split('::');
+    const [, invCode, courseDept] = rest.split('::');
     isRegistrationRequest = true;
     approvalStatus = 'pending';
-    displayStaffCode = studentId || 'SA-PENDING';
     inviteCode = invCode || null;
     courseDepartment = courseDept || 'Student Assistant Applicant';
   } else if (rawCode.startsWith(REJECTED_PREFIX)) {
     const rest = rawCode.slice(REJECTED_PREFIX.length);
-    const [studentId, invCode, courseDept] = rest.split('::');
+    const [, invCode, courseDept] = rest.split('::');
     isRegistrationRequest = true;
     approvalStatus = 'rejected';
-    displayStaffCode = studentId || 'SA-REJECTED';
     inviteCode = invCode || null;
     courseDepartment = courseDept || 'Student Assistant Applicant';
   } else if (rawCode.startsWith(APPROVED_PREFIX)) {
     const rest = rawCode.slice(APPROVED_PREFIX.length);
-    const [studentId, invCode, courseDept] = rest.split('::');
+    const [, invCode, courseDept] = rest.split('::');
     isRegistrationRequest = true;
     approvalStatus = 'approved';
-    displayStaffCode = studentId || 'SA-2026';
     inviteCode = invCode || null;
     courseDepartment = courseDept || 'Student Assistant';
   }

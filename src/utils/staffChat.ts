@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { StaffRole, UserProfile } from '../types/lirc';
+import { getCleanDisplayStaffCode } from './invitationWorkflow';
 import {
   clearNativeEndpointUnavailable,
   isNativeEndpointUnavailable,
@@ -595,8 +596,8 @@ export async function fetchChatStaffDirectory(
           .map((r: any): ChatStaffMember => ({
             id: String(r.id),
             fullName: String(r.full_name || 'Library Staff'),
-            role: r.role === 'librarian' ? 'librarian' : 'student_assistant',
-            staffCode: String(r.staff_code || ''),
+            role: (r.role === 'librarian' ? 'librarian' : 'student_assistant') as StaffRole,
+            staffCode: getCleanDisplayStaffCode(r.staff_code),
           }));
         cachedStaffDirectory = {
           expiresAt: Date.now() + STAFF_DIR_CACHE_TTL_MS,
@@ -645,8 +646,8 @@ export async function fetchChatStaffDirectory(
           .map((r: any): ChatStaffMember => ({
             id: String(r.id),
             fullName: String(r.full_name || 'Library Staff'),
-            role: r.role === 'librarian' ? 'librarian' : 'student_assistant',
-            staffCode: String(r.staff_code || ''),
+            role: (r.role === 'librarian' ? 'librarian' : 'student_assistant') as StaffRole,
+            staffCode: getCleanDisplayStaffCode(r.staff_code),
           }))
           .sort((a, b) => {
             if (a.role !== b.role) return a.role === 'librarian' ? -1 : 1;

@@ -16,6 +16,7 @@ import {
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../types/lirc';
+import { getCleanDisplayStaffCode } from '../utils/invitationWorkflow';
 import {
   ChatReadCursors,
   ChatStaffMember,
@@ -401,7 +402,7 @@ export const FloatingStaffChat: React.FC<FloatingStaffChatProps> = ({ profile })
             userId: profile.id,
             fullName: profile.full_name || 'Library Staff',
             role: profile.role === 'librarian' ? 'librarian' : 'student_assistant',
-            staffCode: profile.staff_code || '',
+            staffCode: getCleanDisplayStaffCode(profile.staff_code),
           });
         }
       });
